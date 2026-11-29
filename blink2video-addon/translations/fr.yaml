@@ -1,0 +1,17 @@
+configuration:
+  timezone:
+    name: Fuseau horaire
+    description: >-
+      Fuseau horaire du tableau de bord et des journaux, par exemple
+      Europe/Paris. L'add-on le réapplique à chaque démarrage : mieux vaut le
+      changer ici que dans les réglages de la page web.
+  trusted_hosts:
+    name: Hôtes de confiance
+    description: >-
+      Noms d'hôte, adresses IP ou sous-réseaux séparés par des virgules,
+      autorisés à ouvrir le tableau de bord, par exemple
+      homeassistant.local,192.168.1.0/24. Doit couvrir l'adresse tapée dans le
+      navigateur (les contrôles Host et Origin refusent le reste). L'add-on le
+      réapplique à chaque démarrage.
+network:
+  8765/tcp: Port du tableau de bord

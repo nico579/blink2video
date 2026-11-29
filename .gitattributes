@@ -1,2 +1,8 @@
 # Les clips de test sont des octets exacts : jamais de conversion de fins de ligne.
 *.mp4 binary
+
+# Le point d'entrée de l'add-on Home Assistant est lu par /bin/sh dans un
+# conteneur Linux : un CRLF y casserait le shebang et les heredocs. Même
+# raison pour le Dockerfile, que docker build relit tel quel.
+*.sh text eol=lf
+Dockerfile text eol=lf

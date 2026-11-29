@@ -1,0 +1,40 @@
+# Add-on Home Assistant de blink2video (issue #154).
+#
+# Enveloppe légère autour de l'image Docker publiée : tout le travail est dans
+# run.sh. La version suit runtime.VERSION et l'image épinglée dans build.yaml
+# la même version ; test_addon_version.py échoue si l'un des trois dérive.
+name: Blink2Video
+version: "0.30.2"
+slug: blink2video
+description: >-
+  Local dashboard and clip archive for Blink cameras, with daily, weekly and
+  monthly video assembly.
+url: https://github.com/nico579/blink2video
+arch:
+  - amd64
+  - aarch64
+# L'application gère elle-même ses boucles (serve, watch, download, merge) :
+# le Supervisor ne doit pas ajouter d'init par-dessus (init: false), et elle
+# a besoin que Home Assistant soit démarré avant de démarrer.
+startup: application
+boot: auto
+init: false
+# Les clips vivent dans /media (navigateur Média de Home Assistant) ; /share
+# reste monté pour qui préfère un dossier visible depuis Samba. Les réglages,
+# la session Blink et les journaux restent dans /data.
+map:
+  - media:rw
+  - share:rw
+ports:
+  8765/tcp: 8765
+ports_description:
+  8765/tcp: blink2video dashboard
+webui: "http://[HOST]:[PORT:8765]"
+panel_icon: mdi:cctv
+panel_title: Blink2Video
+options:
+  timezone: Europe/Paris
+  trusted_hosts: homeassistant.local
+schema:
+  timezone: str
+  trusted_hosts: str

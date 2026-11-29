@@ -1,0 +1,8 @@
+# Image applicative dont dérive l'add-on : celle publiée à chaque release par
+# .github/workflows/release.yml (amd64 et arm64). Version épinglée, jamais
+# « latest » : l'add-on installe exactement la version annoncée dans
+# config.yaml, et test_addon_version.py vérifie que les deux suivent
+# runtime.VERSION.
+build_from:
+  amd64: nico579dock/blink2video:0.30.2
+  aarch64: nico579dock/blink2video:0.30.2

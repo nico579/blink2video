@@ -1,0 +1,16 @@
+configuration:
+  timezone:
+    name: Time zone
+    description: >-
+      Time zone used by the dashboard and the logs, for example Europe/Paris.
+      The add-on re-applies it each time it starts, so change it here rather
+      than in the web settings.
+  trusted_hosts:
+    name: Trusted hosts
+    description: >-
+      Comma-separated host names, IP addresses or subnets allowed to open the
+      dashboard, for example homeassistant.local,192.168.1.0/24. It must cover
+      the address you type in the browser (the Host and Origin checks refuse
+      anything else). The add-on re-applies it each time it starts.
+network:
+  8765/tcp: Dashboard port

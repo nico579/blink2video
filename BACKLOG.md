@@ -153,6 +153,10 @@ savoir ce qui reste. Dernier nettoyage : 2026-10-07 (décisions du jour : Electr
   l'instant (repondu sur Reddit) : un vrai chantier a part (config flow,
   modele d'entites, HACS), pas une extension de ce qui existe. Note ici
   pour ne pas l'oublier si la demande revient.
+  Depuis l'issue #154 (2026-11-29), un add-on officiel (blink2video-addon/,
+  enveloppe autour de l'image Docker) repond a l'essentiel de la demande
+  d'installation ; l'integration native elle-meme, avec entites et services,
+  reste hors perimetre et n'est toujours pas entamee.
 
 - **Optimisations identifiees (pas des bugs, pas urgentes).**
   Registre reecrit en entier a chaque clip (quadratique sur un lot) ;
