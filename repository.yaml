@@ -1,0 +1,7 @@
+# Dépôt d'add-ons Home Assistant. Sa présence à la racine fait découvrir
+# blink2video-addon/ (un niveau de profondeur, comme le veut le Supervisor) :
+# voir blink2video-addon/README.md. Le reste du dépôt n'est pas un add-on,
+# aucun autre dossier de la racine ne contient de config.yaml.
+name: blink2video
+url: https://github.com/nico579/blink2video
+maintainer: nico579 <nico579@users.noreply.github.com>

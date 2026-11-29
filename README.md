@@ -215,6 +215,30 @@ port mapping yourself.
 </details>
 
 <details>
+<summary>As a Home Assistant add-on</summary>
+
+This repository is also a Home Assistant add-on repository. In Home Assistant,
+open **Settings → Add-ons → Add-on store**, use the three-dot menu →
+**Repositories**, and add:
+
+```
+https://github.com/nico579/blink2video
+```
+
+Install **Blink2Video**, then set `trusted_hosts` in its **Configuration** tab
+to the address you use for Home Assistant (its host name, its IP, or the LAN
+subnet, for example `homeassistant.local,192.168.1.0/24`), and start it. The
+dashboard is at `http://<your-home-assistant>:8765`, also reachable from the
+**Blink2Video** entry in the sidebar, and clips land in `/media/blink2video`,
+browsable from **Media**.
+
+The add-on runs the same image as the Docker section above, and its version
+matches the application version at every release. Details:
+[blink2video-addon/README.md](blink2video-addon/README.md).
+
+</details>
+
+<details>
 <summary>Reaching it remotely (reverse proxy)</summary>
 
 Because the dashboard has no login, the server only accepts requests whose

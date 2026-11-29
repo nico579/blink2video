@@ -235,6 +235,31 @@ volontairement la publication du port.
 </details>
 
 <details>
+<summary>Comme add-on Home Assistant</summary>
+
+Ce dépôt est aussi un dépôt d'add-ons Home Assistant. Dans Home Assistant,
+ouvrir **Paramètres → Add-ons → Boutique d'add-ons**, puis le menu à trois
+points → **Dépôts**, et ajouter :
+
+```
+https://github.com/nico579/blink2video
+```
+
+Installer **Blink2Video**, puis renseigner `trusted_hosts` dans son onglet
+**Configuration** avec l'adresse utilisée pour Home Assistant (son nom d'hôte,
+son IP, ou le sous-réseau local, par exemple
+`homeassistant.local,192.168.1.0/24`), et le démarrer. Le tableau de bord est
+sur `http://<votre-home-assistant>:8765`, également accessible depuis l'entrée
+**Blink2Video** de la barre latérale, et les clips arrivent dans
+`/media/blink2video`, visibles depuis **Média**.
+
+L'add-on fait tourner la même image que la section Docker ci-dessus, et sa
+version suit celle de l'application à chaque release. Détails :
+[blink2video-addon/README.fr.md](blink2video-addon/README.fr.md).
+
+</details>
+
+<details>
 <summary>Y accéder à distance (reverse proxy)</summary>
 
 Le tableau de bord n'ayant aucune connexion, le serveur n'accepte que les
