@@ -25,7 +25,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
-from zoneinfo import ZoneInfo
 
 os.environ["BLINK_BOOTSTRAP"] = "none"
 
@@ -137,7 +136,7 @@ class CadenceDeclareeALEncodeur(unittest.TestCase):
         with mock.patch.object(md.runtime, "demarrer", side_effect=demarrer), \
                 contextlib.suppress(OSError):
             md.run_ffmpeg_batch("ffmpeg", [clip], 1920, 1920, 30.0,
-                                ZoneInfo("UTC"), None, "veryfast", 23,
+                                dt.timezone.utc, None, "veryfast", 23,
                                 Path("sortie.mp4"))
 
         commande = commandes[0]
