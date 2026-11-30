@@ -5,9 +5,11 @@ Compose les modèles (blink_models) et le registre (blink_registre) ; ne
 connaît rien de la CLI ni de la session, qui lui sont fournies toutes faites."""
 
 import asyncio
+import contextlib
 import copy
 import datetime as dt
 import functools
+import io
 import os
 import time
 from pathlib import Path
@@ -173,6 +175,20 @@ LIBELLES = {
             "Tour de téléchargement interrompu par une erreur, on réessaie "
             "au prochain : {erreur}",
         "stockage_local_titre": "\n=== STOCKAGE LOCAL : {nom} ===",
+        "v4_rattaches":
+            "  Inventaire v4 : {n} clip(s) déjà acquis reconnus sous leur "
+            "nouvel identifiant (issue #159).",
+        "v4_en_attente":
+            "  Inventaire v4 : {n} clip(s) remis au prochain tour, taille "
+            "illisible pour l'instant (issue #159).",
+        "v4_doublons":
+            "  Inventaire v4 : {n} copie(s) en double de la 0.30.2 écartée(s) "
+            "dans Blink_Excluded (issue #159).",
+        "v4_mesure":
+            "  Inventaire v4 : rapprochement avec les clips déjà acquis...",
+        "preparation_occupee":
+            "    Module occupé (enregistrement en cours ?), nouvelle demande "
+            "dans {delai} s ({tentative}/{total})...",
         "module_occupe": "  Module occupé (direct ou actualisation en cours) : {erreur}.",
         "indisponible": "  Indisponible : {erreur}.",
         "stockage_local_inventaire_titre": "\n--- Inventaire du stockage local : {nom} ---",
@@ -225,6 +241,20 @@ LIBELLES = {
         "tour_interrompu":
             "Download round interrupted by an error, retrying next round: {erreur}",
         "stockage_local_titre": "\n=== LOCAL STORAGE: {nom} ===",
+        "v4_rattaches":
+            "  v4 inventory: {n} already acquired clip(s) recognised under "
+            "their new ID (issue #159).",
+        "v4_en_attente":
+            "  v4 inventory: {n} clip(s) postponed to the next round, size "
+            "not readable yet (issue #159).",
+        "v4_doublons":
+            "  v4 inventory: {n} duplicate cop(ies) from 0.30.2 moved to "
+            "Blink_Excluded (issue #159).",
+        "v4_mesure":
+            "  v4 inventory: matching with already acquired clips...",
+        "preparation_occupee":
+            "    Module busy (recording in progress?), asking again in "
+            "{delai}s ({tentative}/{total})...",
         "module_occupe": "  Module busy (live view or refresh in progress): {erreur}.",
         "indisponible": "  Unavailable: {erreur}.",
         "stockage_local_inventaire_titre": "\n--- Local storage inventory: {nom} ---",
@@ -406,6 +436,27 @@ def _signaler_raison_validation(chemin: Path) -> None:
         pass
 
 
+# Attentes avant de redemander la remontée d'un clip USB refusée par un module
+# occupé (issue #161). Un clip de 45 s, puis sa mise en ligne, tiennent le
+# module environ 90 s : l'ensemble couvre ce temps, au-delà le tour suivant
+# reprend le clip comme avant.
+DELAIS_PREPARATION_OCCUPEE = (5, 15, 30, 45)
+
+
+def _reponse_module_occupe(reponse) -> bool:
+    """Vrai si le Sync Module a refusé la commande parce qu'il est occupé.
+
+    blinkpy rend tel quel le corps de la demande de remontée :
+    ``{"message": "System is busy, please wait", "code": 307}`` pendant un
+    enregistrement. Ce dictionnaire non vide passait pour un succès ; le
+    transfert réclamait alors un fichier jamais envoyé et échouait à l'étape
+    « transfer » (issue #161)."""
+    if not isinstance(reponse, dict) or reponse.get("id"):
+        return False
+    message = str(reponse.get("message") or "").casefold()
+    return reponse.get("code") == 307 or "busy" in message
+
+
 async def download_clip(blink: Blink, clip, target: Path, overwrite: bool) -> str:
     """Prépare puis télécharge un clip, sans jamais le supprimer du hub.
 
@@ -430,7 +481,14 @@ async def download_clip(blink: Blink, clip, target: Path, overwrite: bool) -> st
     etape = "preparation"
     try:
         prepared = await clip.prepare_download(blink)
-        if not prepared:
+        for tentative, delai in enumerate(DELAIS_PREPARATION_OCCUPEE, start=1):
+            if not _reponse_module_occupe(prepared):
+                break
+            print(msg("preparation_occupee", delai=delai, tentative=tentative,
+                      total=len(DELAIS_PREPARATION_OCCUPEE)), flush=True)
+            await asyncio.sleep(delai)
+            prepared = await clip.prepare_download(blink)
+        if not prepared or _reponse_module_occupe(prepared):
             _signaler_echec_acquisition(etape)
             return "failed"
         etape = "transfer"
@@ -459,6 +517,77 @@ async def download_clip(blink: Blink, clip, target: Path, overwrite: bool) -> st
             raise
 
 
+# Tailles v4 déjà lues dans ce processus (issue #159) : un clip mesuré mais
+# dont le transfert échoue n'est pas remesuré à chaque tour.
+_TAILLES_V4: dict = {}
+
+
+async def _migrer_inventaire_v4(blink: Blink, output: Path, state: dict,
+                                clips: list) -> set:
+    """Rattache le registre v1 à l'inventaire v4 avant toute décision (#159).
+
+    Deux temps, du plus sûr au plus coûteux. D'abord les copies que la 0.30.2
+    a déjà téléchargées une seconde fois : contenu identique octet pour octet
+    au fichier v1, l'entrée v1 reçoit l'alias et la copie est écartée par le
+    chemin ordinaire de l'exclusion (déplacée dans Blink_Excluded, réversible
+    depuis la page, retirée des journalières). Ensuite les clips v4 encore
+    inconnus : leur taille annoncée, comparée à celle du fichier inscrit,
+    désigne l'entrée v1 qui les a déjà acquis.
+
+    Retourne les identifiants v4 à remettre au tour suivant."""
+    clips_v4 = [c for c in clips if getattr(c, "inventaire", "") == "v4"]
+    if not clips_v4:
+        return set()
+    ids_v4 = {str(c.id) for c in clips_v4 if getattr(c, "id", None) not in (None, "")}
+    exclus = output.parent / "Blink_Excluded"
+    moment = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    paires = blink_registre.doublons_v4_locaux(state, output, ids_v4, exclus)
+    if paires:
+        registre = state["clips"]
+        for cle_v1, cle_v4 in paires:
+            registre[cle_v1]["v4_id"] = str(registre[cle_v4]["remote_id"])
+        blink_registre._invalider_index_registre(state)
+        # L'alias d'abord : s'il manquait après l'exclusion de la copie, le
+        # clip v4 reviendrait au tour suivant.
+        blink_registre.save_download_state(output, state)
+        chemins = [str(output / registre[cle_v4]["path"]) for _, cle_v4 in paires]
+        with contextlib.redirect_stdout(io.StringIO()):
+            md.set_excluded(output, output.parent / "Blink_Normalized", exclus,
+                            chemins, True)
+        relu = blink_registre.load_download_state(output)
+        state["clips"] = relu["clips"]
+        blink_registre._invalider_index_registre(state)
+        print(msg("v4_doublons", n=len(paires)))
+        runtime.ajouter_ligne(JOURNAL_TELECHARGEMENTS,
+                              f"{moment}  " + msg("v4_doublons", n=len(paires)).strip())
+
+    annonce = []
+
+    async def mesurer(clip):
+        cle = str(clip.id)
+        if cle not in _TAILLES_V4:
+            if not annonce:
+                print(msg("v4_mesure"), flush=True)
+                annonce.append(True)
+            taille = await blink_models.taille_media_cloud(blink, clip.address)
+            if taille is None:
+                return None
+            _TAILLES_V4[cle] = taille
+        return _TAILLES_V4[cle]
+
+    rattaches, en_attente = await blink_registre.rattacher_inventaire_v4(
+        state, clips_v4, mesurer)
+    if rattaches:
+        blink_registre.save_download_state(output, state)
+        print(msg("v4_rattaches", n=rattaches))
+        runtime.ajouter_ligne(JOURNAL_TELECHARGEMENTS,
+                              f"{moment}  " + msg("v4_rattaches", n=rattaches).strip())
+    if en_attente:
+        print(msg("v4_en_attente", n=len(en_attente)))
+    return en_attente
+
+
 async def _inventorier_cloud(blink: Blink, args, output: Path,
                              state: dict, modules: list) -> _PlanCloud:
     """Construit le plan cloud sans commencer le moindre transfert."""
@@ -483,6 +612,22 @@ async def _inventorier_cloud(blink: Blink, args, output: Path,
         return _PlanCloud()
 
     print(msg("cloud_inventaire_titre"))
+    tous_les_clips = clips
+    reportes = set()
+    if args.command == "download":
+        reportes = await _migrer_inventaire_v4(blink, output, state, clips)
+    # Un clip v4 dont l'identifiant est l'alias d'une entrée v1 est déjà
+    # acquis, ou déjà écarté : ni l'instant, décalé, ni l'identifiant, changé,
+    # ne le diraient au rapprochement ordinaire (issue #159).
+    alias = blink_registre.alias_v4(state)
+    par_alias = [
+        c for c in clips
+        if getattr(c, "inventaire", "") == "v4" and str(getattr(c, "id", "")) in alias
+    ]
+    clips = [
+        c for c in clips
+        if c not in par_alias and str(getattr(c, "id", "")) not in reportes
+    ]
     # Le rapprochement se fait avec ce qui est déjà au registre, et non avec le
     # manifeste USB : celui-ci ne montre que ce que la clé contient encore,
     # alors que le registre garde la trace de tout ce qui a été rapatrié.
@@ -518,14 +663,15 @@ async def _inventorier_cloud(blink: Blink, args, output: Path,
         # Chaque entrée associée par le plan l'est une fois pour toutes :
         # la revalidation ne la réattribue pas à un clip voisin.
         consommees = {acquises[indice][0] for indice, _ in paires}
-    print(msg("cloud_inventaire_resume", total=len(clips), doublons=len(doublons),
+    deja = len(doublons) + len(par_alias)
+    print(msg("cloud_inventaire_resume", total=len(tous_les_clips), doublons=deja,
               inedits=len(inedits)))
     if args.command != "download" or not inedits:
         return _PlanCloud(
-            clips=clips,
-            skipped=len(doublons) + ignores_exclus,
+            clips=tous_les_clips,
+            skipped=deja + ignores_exclus,
         )
-    _journaliser_inventaire("cloud", len(state["clips"]), len(inedits), len(doublons))
+    _journaliser_inventaire("cloud", len(state["clips"]), len(inedits), deja)
 
     pending = []
     adopted = 0
@@ -551,10 +697,10 @@ async def _inventorier_cloud(blink: Blink, args, output: Path,
         pending.append(clip)
 
     return _PlanCloud(
-        clips=clips,
+        clips=tous_les_clips,
         pending=pending,
         adopted=adopted,
-        skipped=len(doublons) + ignores_exclus,
+        skipped=deja + ignores_exclus,
         consommees=consommees,
     )
 

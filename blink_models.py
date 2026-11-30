@@ -542,6 +542,39 @@ async def demander_media_cloud(blink: Blink, adresse: str):
     )
 
 
+async def taille_media_cloud(blink: Blink, adresse) -> int | None:
+    """Taille annoncée d'un média cloud, sans en lire le corps (issue #159).
+
+    blinkpy ne sait pas faire de requête HEAD : on ouvre le média en flux,
+    comme pour le télécharger, on lit ``Content-Length`` puis on ferme la
+    connexion. ``None`` pour toute réponse qui ne donne pas une taille sûre."""
+    if not adresse:
+        return None
+    try:
+        reponse = await demander_media_cloud(blink, adresse)
+    except Exception:
+        return None
+    if reponse is None:
+        return None
+    try:
+        statut = getattr(reponse, "status", None)
+        if not isinstance(statut, int) or not 200 <= statut < 300:
+            return None
+        taille = getattr(reponse, "content_length", None)
+        if taille is None:
+            entetes = getattr(reponse, "headers", None) or {}
+            taille = entetes.get("Content-Length")
+        taille = int(taille)
+        return taille if taille > 0 else None
+    except (TypeError, ValueError):
+        return None
+    finally:
+        fermer = getattr(reponse, "close", None)
+        if callable(fermer):
+            with contextlib.suppress(Exception):
+                fermer()
+
+
 class CloudClip:
     """Un clip du cloud, présenté comme ceux du stockage local.
 
@@ -549,6 +582,10 @@ class CloudClip:
     identifiant. Le reste de la chaîne, identité, nom de fichier, registre,
     normalisation, ignore donc d'où vient l'enregistrement, et c'est le but :
     une seule archive, quelle que soit la source."""
+
+    # Inventaire d'origine : « v4 » pour /api/v4/.../media, dont les
+    # identifiants diffèrent de ceux de l'ancien manifeste (issue #159).
+    inventaire = "v1"
 
     def __init__(self, entree: dict):
         self.raw = entree
@@ -723,9 +760,12 @@ async def read_cloud_manifest(blink: Blink, since_days: int | None) -> list:
         if str(entree.get("type") or "video") != "video":
             continue
         try:
-            clips.append(CloudClip(entree))
+            clip = CloudClip(entree)
         except (KeyError, TypeError, ValueError):
             invalides += 1
+            continue
+        clip.inventaire = "v4"
+        clips.append(clip)
     if invalides:
         print(msg("cloud_entrees_invalides", invalides=invalides))
     return clips

@@ -470,6 +470,210 @@ def meme_evenement_cloud(connu, clip, sync=None) -> bool:
             and not _identifiants_cloud_distincts(connu, clip))
 
 
+# --- Passage de l'inventaire cloud v1 à v4 (issue #159) -------------------
+#
+# Le même enregistrement ne porte pas la même identité dans les deux
+# inventaires : v4 lui donne un nouvel id 64 bits, et son created_at marque le
+# début de l'enregistrement là où v1 donnait la fin de sa mise en ligne.
+# Mesuré sur un compte réel (#159) : v1 moins v4 vaut 15 s en médiane, 299 s
+# au plus. Ni la clé du registre, qui hache l'id et l'instant, ni la tolérance
+# de deux secondes du rapprochement ne reconnaissent donc un clip déjà acquis,
+# et la 0.30.2 retéléchargeait toute l'archive cloud.
+#
+# Plutôt que de réécrire les entrées existantes (leur instant porte le nom du
+# fichier, la clé de rendu des segments normalisés et l'ordre des
+# journalières), on leur ajoute l'alias ``v4_id`` : l'inventaire v4 sait alors
+# que ce média est déjà là, et rien d'autre ne bouge.
+ECART_V1_V4 = (dt.timedelta(seconds=-30), dt.timedelta(seconds=600))
+
+
+def alias_v4(state: dict) -> dict:
+    """``{id v4: clé du registre}`` des entrées déjà rattachées à v4."""
+    return {
+        str(entree["v4_id"]): cle
+        for cle, entree in (state.get("clips") or {}).items()
+        if isinstance(entree, dict) and entree.get("v4_id")
+    }
+
+
+def _instant_registre(entree: dict) -> dt.datetime | None:
+    try:
+        instant = dt.datetime.fromisoformat(str(entree["created_at"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return instant if instant.tzinfo else instant.replace(tzinfo=dt.timezone.utc)
+
+
+def _entrees_v1(state: dict, ids_v4: set) -> list:
+    """Entrées cloud qu'aucun identifiant v4 ne désigne encore.
+
+    Une entrée écrite depuis l'inventaire v4 garde un ``remote_id`` présent
+    dans la liste lue : elle n'est pas candidate. Les entrées exclues ou
+    purgées le restent, elles : sans alias, leur clip reviendrait."""
+    candidates = []
+    for cle, entree in (state.get("clips") or {}).items():
+        if not isinstance(entree, dict) or entree.get("source") != "cloud":
+            continue
+        if entree.get("v4_id") or str(entree.get("remote_id") or "") in ids_v4:
+            continue
+        instant = _instant_registre(entree)
+        if instant is not None:
+            candidates.append((instant, cle, entree, _ClipConnu(entree)))
+    candidates.sort(key=lambda element: (element[0], element[1]))
+    return candidates
+
+
+def _couples_v1_v4(candidates: list, elements_v4: list) -> list:
+    """``(|écart|, i, j)`` pour chaque couple compatible, le plus proche d'abord.
+
+    ``elements_v4`` est une liste de ``(instant, objet comparable à un clip)``.
+    Trier tous les couples par écart puis les prendre goulûment donne
+    l'affectation 1:1 que décrit l'issue : chaque clip et chaque entrée ne
+    servent qu'une fois, au plus proche."""
+    instants = [element[0] for element in candidates]
+    couples = []
+    for j, (instant_v4, objet) in enumerate(elements_v4):
+        debut = bisect.bisect_left(instants, instant_v4 + ECART_V1_V4[0])
+        fin = bisect.bisect_right(instants, instant_v4 + ECART_V1_V4[1])
+        for i in range(debut, fin):
+            instant_v1, _, _, connu = candidates[i]
+            if _meme_camera(connu, objet):
+                couples.append((abs((instant_v1 - instant_v4).total_seconds()), i, j))
+    couples.sort()
+    return couples
+
+
+def _empreinte_fichier(chemin: Path) -> str | None:
+    try:
+        empreinte = hashlib.sha256()
+        with chemin.open("rb") as fichier:
+            for bloc in iter(lambda: fichier.read(1024 * 1024), b""):
+                empreinte.update(bloc)
+        return empreinte.hexdigest()
+    except OSError:
+        return None
+
+
+def doublons_v4_locaux(state: dict, output: Path, ids_v4: set,
+                       exclus: Path | None = None) -> list:
+    """Copies déjà téléchargées en double par la 0.30.2 (issue #159).
+
+    Retourne des paires ``(clé v1, clé v4)`` : même caméra, écart dans la
+    fenêtre v1/v4, même taille et même contenu octet pour octet. Seule
+    l'empreinte du contenu décide ; la taille et l'instant ne servent qu'à ne
+    pas hacher toute l'archive. Le fichier v1 peut se trouver dans
+    ``Blink_Excluded`` (``exclus``) quand l'utilisateur l'avait écarté.
+
+    Ne touche à rien : l'appelant pose l'alias et écarte la copie."""
+    candidates = [
+        element for element in _entrees_v1(state, ids_v4)
+        if not element[2].get("purged_at")
+    ]
+    copies = []
+    for cle, entree in (state.get("clips") or {}).items():
+        if not isinstance(entree, dict) or entree.get("source") != "cloud":
+            continue
+        if str(entree.get("remote_id") or "") not in ids_v4:
+            continue
+        if entree.get("excluded") or entree.get("purged_at") or entree.get("v4_id"):
+            continue
+        instant = _instant_registre(entree)
+        if instant is not None:
+            copies.append((instant, cle, entree, _ClipConnu(entree)))
+    if not candidates or not copies:
+        return []
+
+    def fichier_v1(entree: dict) -> Path | None:
+        for racine in (output, exclus):
+            if racine is None:
+                continue
+            chemin = _chemin_entree(racine, entree)
+            if chemin is not None and chemin.is_file():
+                return chemin
+        return None
+
+    empreintes = {}
+
+    def empreinte(cote: str, indice: int, entree: dict, racine_v1: bool):
+        if (cote, indice) not in empreintes:
+            chemin = fichier_v1(entree) if racine_v1 else _chemin_entree(output, entree)
+            empreintes[(cote, indice)] = (
+                _empreinte_fichier(chemin)
+                if chemin is not None and chemin.is_file() else None
+            )
+        return empreintes[(cote, indice)]
+
+    paires = []
+    pris_v1, pris_v4 = set(), set()
+    for _, i, j in _couples_v1_v4(candidates, [(c[0], c[3]) for c in copies]):
+        if i in pris_v1 or j in pris_v4:
+            continue
+        entree_v1, entree_v4 = candidates[i][2], copies[j][2]
+        taille = entree_v1.get("bytes")
+        if not isinstance(taille, int) or taille <= 0 or taille != entree_v4.get("bytes"):
+            continue
+        gauche = empreinte("v1", i, entree_v1, True)
+        if gauche is None or gauche != empreinte("v4", j, entree_v4, False):
+            continue
+        paires.append((candidates[i][1], copies[j][1]))
+        pris_v1.add(i)
+        pris_v4.add(j)
+    return paires
+
+
+async def rattacher_inventaire_v4(state: dict, clips: list, mesurer) -> tuple:
+    """Reconnaît sous leur identifiant v4 les clips déjà acquis par v1.
+
+    ``mesurer(clip)`` rend la taille annoncée du média v4 (``Content-Length``)
+    ou ``None``. Un clip v4 inconnu qui a au moins une entrée v1 candidate est
+    mesuré ; à taille égale à celle du fichier inscrit, l'entrée reçoit
+    l'alias ``v4_id``. La taille rend l'appariement univoque même pour deux
+    clips rapprochés (#159 : 806 entrées, aucune ambiguïté).
+
+    Retourne ``(rattachés, en attente)`` : les identifiants des clips dont la
+    mesure a échoué alors qu'un candidat existait. Mieux vaut les remettre au
+    tour suivant que de risquer une seconde copie."""
+    clips_registre = state.get("clips") or {}
+    ids_v4 = {str(c.id) for c in clips if getattr(c, "id", None) not in (None, "")}
+    connus = set(alias_v4(state)) | {
+        str(entree.get("remote_id") or "")
+        for entree in clips_registre.values()
+        if isinstance(entree, dict) and entree.get("source") == "cloud"
+    }
+    inconnus = [c for c in clips if str(getattr(c, "id", "")) not in connus]
+    candidates = _entrees_v1(state, ids_v4)
+    if not inconnus or not candidates:
+        return 0, set()
+
+    couples = _couples_v1_v4(
+        candidates, [(clip_datetime_utc(c), c) for c in inconnus])
+    tailles = {}
+    pris_v1, pris_v4 = set(), set()
+    rattaches = 0
+    for _, i, j in couples:
+        if i in pris_v1 or j in pris_v4:
+            continue
+        entree = candidates[i][2]
+        attendu = entree.get("bytes")
+        if not isinstance(attendu, int) or attendu <= 0:
+            continue
+        if j not in tailles:
+            tailles[j] = await mesurer(inconnus[j])
+        if tailles[j] != attendu:
+            continue
+        entree["v4_id"] = str(inconnus[j].id)
+        pris_v1.add(i)
+        pris_v4.add(j)
+        rattaches += 1
+    if rattaches:
+        _invalider_index_registre(state)
+    en_attente = {
+        str(inconnus[j].id) for j, taille in tailles.items()
+        if taille is None and j not in pris_v4
+    }
+    return rattaches, en_attente
+
+
 class _IndexRegistre:
     """Vue temporelle éphémère d'un registre, jamais incluse dans son JSON."""
 

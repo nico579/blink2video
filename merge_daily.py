@@ -1346,6 +1346,13 @@ def run_ffmpeg_batch(
         "-map", "[outa]",
         "-c:v", "libx264",
         "-profile:v", "high",
+        # Cadence déclarée à l'encodeur (issue #162). Sans elle, certaines
+        # versions de ffmpeg (celle de Debian, donc de l'image Docker) ne la
+        # propagent pas au travers du concat : libx264 prend alors l'inverse
+        # de la base de temps, 1/15360, pour une cadence, croit à 15 360
+        # images par seconde et annonce le niveau 6.2, que iOS refuse de lire.
+        # Le filtre fps du graphe fixe déjà cette cadence : -r ne la change pas.
+        "-r", f"{target_fps:g}",
         "-pix_fmt", "yuv420p",
         "-preset", preset,
         "-crf", str(crf),
