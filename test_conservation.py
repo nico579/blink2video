@@ -299,5 +299,47 @@ class Derives(Base):
         self.assertTrue(vignette.exists())
 
 
+class Orphelins(Base):
+    """Issue #165 : un brut qu'aucune entrée ne désigne (copie du bug #151,
+    dossier déplacé) échappait à la conservation, qui parcourt le registre."""
+
+    def orphelin(self, jour, nom_fin="1234_0123456789ab", *, age_s=7200) -> Path:
+        chemin = (self.racine / "clips" / "Salon" / jour.strftime("%Y-%m")
+                  / f"{jour.isoformat()}_10-00-00Z_Salon_{nom_fin}.mp4")
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_bytes(mp4_structurel())
+        instant = time.time() - age_s
+        os.utime(chemin, (instant, instant))
+        return chemin
+
+    def test_orphelin_ancien_efface_avec_sa_vignette(self):
+        inscrit = self.clip("a", RECENT)
+        orphelin = self.orphelin(VIEUX)
+        vignette = self.racine / ".blink_thumbs" / "clip" / orphelin.relative_to(
+            self.racine / "clips").with_suffix(".jpg")
+        vignette.parent.mkdir(parents=True, exist_ok=True)
+        vignette.write_bytes(b"x")
+
+        self.assertEqual(self.purger(keep_clips_days=2, purge_only=True), 2)
+
+        self.assertFalse(orphelin.exists() or vignette.exists())
+        self.assertTrue(inscrit.exists())
+
+    def test_ce_qui_reste(self):
+        self.clip("a", RECENT)
+        gardes = [
+            self.orphelin(VIEUX, age_s=60),            # tout juste écrit, pas encore inscrit
+            self.orphelin(RECENT),                     # dans la durée choisie
+            self.orphelin(VIEUX, "pas-une-empreinte"),  # nom étranger au format
+        ]
+        self.purger(keep_clips_days=2, purge_only=True)
+        self.assertTrue(all(f.exists() for f in gardes))
+
+    def test_sans_conservation_des_clips_rien_ne_part(self):
+        orphelin = self.orphelin(VIEUX)
+        self.purger(keep_daily_days=2)
+        self.assertTrue(orphelin.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,5 +4,5 @@
 # config.yaml, et test_addon_version.py vérifie que les deux suivent
 # runtime.VERSION.
 build_from:
-  amd64: nico579dock/blink2video:0.30.5
-  aarch64: nico579dock/blink2video:0.30.5
+  amd64: nico579dock/blink2video:0.30.6
+  aarch64: nico579dock/blink2video:0.30.6
