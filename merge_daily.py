@@ -2163,7 +2163,7 @@ def purger_anciens(args, timezone: ZoneInfo, aujourdhui: dt.date | None = None) 
                 supprimes += 1
         _retirer_dossiers_vides(racine)
 
-    supprimes += _elaguer_derives(args, state_path)
+    supprimes += _elaguer_derives(args, state_path, aujourdhui)
 
     if supprimes:
         print(msg("purge_resume", n=supprimes))
@@ -2185,7 +2185,48 @@ def _racines_vignettes(args, input_dir: Path) -> dict:
     }
 
 
-def _elaguer_derives(args, state_path: Path) -> int:
+# Nom d'un clip tel que l'écrit blink_models.target_path(), sous
+# <caméra>/<AAAA-MM>/ : l'instant d'enregistrement (UTC) ouvre le nom.
+NOM_CLIP = re.compile(
+    r"^(?P<jour>\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}Z_.+_[0-9a-f]{12}\.mp4$")
+# Un clip téléchargé existe sur disque un court instant avant d'être inscrit
+# au registre : un fichier aussi récent n'est jamais pris pour un orphelin.
+ORPHELIN_AGE_MIN_S = 3600
+
+
+def _purger_orphelins(input_dir: Path, clips: dict, jours: int,
+                      aujourdhui: dt.date) -> int:
+    """Efface les bruts qu'aucune entrée du registre ne désigne plus (#165).
+
+    La conservation parcourt le registre : un fichier qu'il ne connaît pas
+    lui échappait à jamais. Ce sont surtout les copies du bug #151 (un Sync
+    Module qui listait deux fois le même enregistrement, avant la 0.30.1) :
+    chaque copie était téléchargée, et l'entrée ne gardait que la dernière.
+    Constaté sur une installation réelle : 131 fichiers sur 132 de ces
+    orphelins étaient identiques, octet pour octet, au clip inscrit au même
+    instant. Seul un nom au format de l'application, à sa place, plus ancien
+    que la durée choisie d'après l'instant qu'il porte, et non modifié depuis
+    une heure, est effacé."""
+    connus = {str(entry.get("path")) for entry in clips.values()
+              if isinstance(entry, dict) and entry.get("path")}
+    limite_mtime = time.time() - ORPHELIN_AGE_MIN_S
+    supprimes = 0
+    for fichier in input_dir.glob("*/*/*.mp4"):
+        nom = NOM_CLIP.match(fichier.name)
+        if not nom or fichier.relative_to(input_dir).as_posix() in connus:
+            continue
+        try:
+            jour = dt.date.fromisoformat(nom.group("jour"))
+            if (aujourdhui - jour).days <= jours or fichier.stat().st_mtime > limite_mtime:
+                continue
+        except (ValueError, OSError):
+            continue
+        fichier.unlink(missing_ok=True)
+        supprimes += 1
+    return supprimes
+
+
+def _elaguer_derives(args, state_path: Path, aujourdhui: dt.date) -> int:
     """Efface ce qui ne se rapporte plus à rien (issue #165).
 
     La conservation effaçait le brut, jamais ce qu'on en tire : le segment
@@ -2211,6 +2252,14 @@ def _elaguer_derives(args, state_path: Path) -> int:
                 segment.unlink(missing_ok=True)
                 supprimes += 1
         _retirer_dossiers_vides(normalized_dir)
+
+    if args.keep_clips_days and input_dir.is_dir():
+        with runtime.verrou("registre", "conservation", stale_after=60, attente=10):
+            orphelins = _purger_orphelins(
+                input_dir, read_registry(state_path), args.keep_clips_days, aujourdhui)
+        if orphelins:
+            _retirer_dossiers_vides(input_dir)
+        supprimes += orphelins
 
     vignettes = input_dir.parent / ".blink_thumbs"
     for genre, racines in _racines_vignettes(args, input_dir).items():
