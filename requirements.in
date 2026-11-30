@@ -32,7 +32,7 @@ platformdirs
 # (décision du 2026-09-29) : une version mineure du commun n'oblige plus à
 # republier l'application ; c'est le verrou, version exacte et empreinte, qui
 # fixe ce qui est installé.
-nico579-commons>=0.5.1,<1
+nico579-commons>=0.7.1,<1
 
 # aiortc tire par defaut cryptography>=49 (donc cffi>=2). Sans venv dedie,
 # ce depot s'installe sur le python systeme partage avec d'autres outils
