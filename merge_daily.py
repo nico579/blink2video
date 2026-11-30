@@ -2088,6 +2088,9 @@ def purger_anciens(args, timezone: ZoneInfo, aujourdhui: dt.date | None = None) 
                         continue
                 for cle, source in zip(cles, sources):
                     source.unlink(missing_ok=True)
+                    # Son segment normalisé et sa vignette partent ensuite,
+                    # dans _elaguer_derives(), avec ceux des purges d'avant
+                    # (issue #165).
                     clips[cle]["purged_at"] = maintenant
                     purges += 1
             if purges:
@@ -2160,9 +2163,70 @@ def purger_anciens(args, timezone: ZoneInfo, aujourdhui: dt.date | None = None) 
                 supprimes += 1
         _retirer_dossiers_vides(racine)
 
+    supprimes += _elaguer_derives(args, state_path)
+
     if supprimes:
         print(msg("purge_resume", n=supprimes))
         journal(msg("purge_resume", n=supprimes))
+    return supprimes
+
+
+# Vignettes par genre de média : les racines où vit leur source, dans l'ordre
+# de serve.resolve_media(). Une vignette « clip/x/y.jpg » est celle de
+# « x/y.mp4 », pris du normalisé, du brut ou de l'écarté.
+def _racines_vignettes(args, input_dir: Path) -> dict:
+    return {
+        "clip": [args.normalized_output.resolve(), input_dir,
+                 args.excluded_output.resolve()],
+        "daily": [args.output.resolve()],
+        "weekly": [args.weekly_output.resolve()],
+        "monthly": [args.monthly_output.resolve()],
+        "direct": [args.live_output.resolve()],
+    }
+
+
+def _elaguer_derives(args, state_path: Path) -> int:
+    """Efface ce qui ne se rapporte plus à rien (issue #165).
+
+    La conservation effaçait le brut, jamais ce qu'on en tire : le segment
+    normalisé (un cache de l'assemblage, qui ne sert plus une fois le brut
+    purgé) et les vignettes, qui s'accumulaient par milliers, celles des
+    caméras retirées du compte comprises. Une vignette part quand son média
+    n'existe plus dans aucune de ses racines ; elle se refabrique à la
+    demande si jamais il revient. Une racine absente (disque démonté) suspend
+    l'élagage de son genre plutôt que de tout effacer."""
+    input_dir = args.input.resolve()
+    supprimes = 0
+
+    normalized_dir = args.normalized_output.resolve()
+    if normalized_dir.is_dir():
+        for entry in read_registry(state_path).values():
+            if not isinstance(entry, dict) or not entry.get("purged_at"):
+                continue
+            chemin = entry.get("path")
+            if not isinstance(chemin, str) or not chemin:
+                continue
+            segment = (normalized_dir / chemin).resolve()
+            if runtime.est_relatif_a(segment, normalized_dir) and segment.is_file():
+                segment.unlink(missing_ok=True)
+                supprimes += 1
+        _retirer_dossiers_vides(normalized_dir)
+
+    vignettes = input_dir.parent / ".blink_thumbs"
+    for genre, racines in _racines_vignettes(args, input_dir).items():
+        dossier = vignettes / genre
+        principale = input_dir if genre == "clip" else racines[0]
+        if not dossier.is_dir() or not principale.is_dir():
+            continue
+        for vignette in dossier.rglob("*.jpg"):
+            if vignette.name.endswith(".tmp.jpg"):
+                continue  # en cours de fabrication (serve.send_thumb)
+            relatif = vignette.relative_to(dossier).with_suffix(".mp4")
+            if any((racine / relatif).is_file() for racine in racines):
+                continue
+            vignette.unlink(missing_ok=True)
+            supprimes += 1
+        _retirer_dossiers_vides(dossier)
     return supprimes
 
 
