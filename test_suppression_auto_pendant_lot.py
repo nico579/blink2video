@@ -122,15 +122,33 @@ class SuppressionAutoPendantLotTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await self._executer(source, desactiver),
                                  ([], [False, False]))
 
+    async def test_usb_toutes_les_remontees_puis_toutes_les_suppressions(self):
+        # Issue #167 : une suppression intercalée occupait le module, qui
+        # refusait la remontée suivante (« System is busy »).
+        ordre = []
+
+        def noter(phase, clip, _sync):
+            ordre.append(f"{phase}-{clip.id}")
+
+        with mock.patch.object(blink_engine, "PAUSE_AVANT_SUPPRESSIONS_S", 0):
+            self.assertEqual(await self._executer("usb", noter),
+                             (["1", "2"], [True, True]))
+        self.assertEqual(ordre, ["transfert-1", "transfert-2",
+                                 "suppression-1", "suppression-2"])
+
     async def test_desactivation_pendant_le_second_transfert_protege_le_second_clip(self):
         def desactiver(phase, clip, _sync):
             if phase == "transfert" and clip.id == "2":
                 runtime.ecrire_suppression_auto(set())
 
+        # USB : les suppressions partent après le dernier téléchargement du
+        # module (issue #167). Désactivé pendant le second transfert, aucune
+        # n'est encore partie : les deux clips restent sur le module.
+        attendus = {"usb": ([], [False, False]), "cloud": (["1"], [True, False])}
         for source in ("usb", "cloud"):
             with self.subTest(source=source):
                 self.assertEqual(await self._executer(source, desactiver),
-                                 (["1"], [True, False]))
+                                 attendus[source])
 
     async def test_requete_de_suppression_deja_envoyee_peut_finir_mais_pas_la_suivante(self):
         def desactiver(phase, clip, _sync):

@@ -839,6 +839,46 @@ def _suppression_auto_autorisee(sync, clip) -> bool:
             in runtime.lire_suppression_auto())
 
 
+# Pause entre le dernier téléchargement d'un module et ses suppressions
+# (issue #167) : le module finit de traiter la dernière remontée.
+PAUSE_AVANT_SUPPRESSIONS_S = 5
+
+
+async def _supprimer_du_module(blink: Blink, sync, clips: list, state: dict,
+                               output: Path) -> None:
+    """Supprime du Sync Module, d'un seul trait, les clips téléchargés du tour.
+
+    Supprimer chaque clip juste après son téléchargement intercalait une
+    commande entre deux remontées : le module, encore occupé par la
+    suppression, refusait la remontée suivante (« System is busy »), qui
+    attendait alors 5 s ou plus. Mesuré dans l'issue #167 : 3 min 20 au lieu
+    de 2 min 10 pour dix clips. Toutes les remontées d'abord, puis toutes les
+    suppressions, sous le même verrou du module.
+
+    La copie locale est déjà valide et inscrite : une panne de l'API de
+    suppression ne doit ni annuler ce succès, ni arrêter les suppressions
+    suivantes. Le choix est relu juste avant chaque appel distant
+    (_suppression_auto_autorisee) : une désactivation entre-temps protège
+    les clips restants."""
+    if not clips:
+        return
+    await asyncio.sleep(PAUSE_AVANT_SUPPRESSIONS_S)
+    for clip in clips:
+        if not _suppression_auto_autorisee(sync, clip):
+            continue
+        try:
+            supprime = await clip.delete_video(blink)
+        except Exception as error:
+            print(msg("sync_suppression_impossible", type=type(error).__name__))
+            continue
+        if supprime:
+            print(msg("sync_supprime_auto"))
+            state["clips"][blink_registre.state_key(sync, clip)]["source_deleted"] = True
+            blink_registre.save_download_state(output, state)
+        else:
+            print(msg("sync_suppression_echec"))
+
+
 async def _telecharger_cloud(blink: Blink, args, output: Path, state: dict,
                              plan: _PlanCloud, jobs: list,
                              progression: _ProgressionTelechargement) -> CloudResult:
@@ -1313,6 +1353,7 @@ async def un_passage(blink: Blink, args, modules: list) -> int:
             continue
         print(msg("stockage_local_titre", nom=plan.nom))
         downloaded = skipped = failed = echecs_sans_repli = 0
+        a_supprimer = []
         try:
             with hub_lock(plan.nom):
                 for job in plan.jobs:
@@ -1342,24 +1383,9 @@ async def un_passage(blink: Blink, args, modules: list) -> int:
                         _journaliser_telechargement("usb", target, output)
                         runtime.notifier_nouveau_media(clip.name, target, "clip")
                         if _suppression_auto_autorisee(plan.sync, clip):
-                            # La copie locale est déjà valide et inscrite. Une
-                            # panne de l'API de suppression ne doit ni annuler
-                            # ce succès, ni interrompre tous les clips suivants,
-                            # ni laisser la barre avant N/N.
-                            try:
-                                supprime = await clip.delete_video(blink)
-                            except Exception as error:
-                                print(msg("sync_suppression_impossible",
-                                          type=type(error).__name__))
-                            else:
-                                if supprime:
-                                    print(msg("sync_supprime_auto"))
-                                    state["clips"][
-                                        blink_registre.state_key(plan.sync, clip)
-                                    ]["source_deleted"] = True
-                                    blink_registre.save_download_state(output, state)
-                                else:
-                                    print(msg("sync_suppression_echec"))
+                            # Supprimée après le dernier téléchargement du
+                            # module, pas tout de suite (issue #167).
+                            a_supprimer.append(clip)
                     elif resultat == "skipped":
                         skipped += 1
                         if target.exists() and md.valid_mp4(target):
@@ -1376,6 +1402,7 @@ async def un_passage(blink: Blink, args, modules: list) -> int:
                     if resultat != "failed" or job.cloud is None:
                         job.done = True
                         progression.terminer()
+                await _supprimer_du_module(blink, plan.sync, a_supprimer, state, output)
         except runtime.BusyError as error:
             print(msg("module_occupe", erreur=error))
             failed = len(plan.jobs)
