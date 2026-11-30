@@ -819,9 +819,9 @@ multidict==6.7.1 \
     # via
     #   aiohttp
     #   yarl
-nico579-commons==0.5.1 \
-    --hash=sha256:527f2299570c27d4caef192f439a11b11b39a2148636208ef030865529946bbb \
-    --hash=sha256:da7c34227e940b5f8b2c839b5811b2c42516864d83167684e53c6bf8f29fe7c4
+nico579-commons==0.7.1 \
+    --hash=sha256:bfbcc6d9558bc34ce1839ffc44fa9c5da1e9f303730456159e8d4e2d393ffee5 \
+    --hash=sha256:fb961ddadcc92d94bc7bd5a430cbd085f5f31302180eb18923ede3b684a11c25
     # via -r requirements.in
 platformdirs==4.11.13 \
     --hash=sha256:228b2283af5c1f32673cdf55271216a52bbd8258cb31374e302ad7bd26cd7513 \

@@ -41,7 +41,7 @@ import _amorcage
 # workflow de release refuse une étiquette qui ne lui correspond pas. Un binaire
 # doit pouvoir dire ce qu'il est, ne serait-ce que pour qu'un rapport de bogue
 # soit exploitable.
-VERSION = "0.30.3"
+VERSION = "0.30.4"
 WINDOWS7_BUILD_MARKER = "windows7-build.txt"
 
 
@@ -1997,6 +1997,43 @@ def _supprimer_verrou(fichier: Path) -> None:
             time.sleep(0.05)
 
 
+# Âge au-delà duquel une marque de verrou encore illisible est abandonnée :
+# l'écriture qui suit sa création exclusive dure quelques microsecondes.
+VERROU_ILLISIBLE_ABANDONNE_S = 30
+
+
+def _purger_verrou_illisible(fichier: Path) -> bool:
+    """Efface une marque illisible depuis plus de VERROU_ILLISIBLE_ABANDONNE_S.
+
+    Vrai si elle a été effacée (l'appelant retente aussitôt). Le mutex
+    ``.purge`` est celui de la purge d'un propriétaire mort : un seul
+    processus à la fois tranche, et il revérifie que la marque est toujours
+    la même, illisible, avant de l'effacer."""
+    try:
+        avant = fichier.stat()
+    except OSError:
+        return False
+    if time.time() - avant.st_mtime < VERROU_ILLISIBLE_ABANDONNE_S:
+        return False
+    purge = fichier.with_name(fichier.name + ".purge")
+    try:
+        os.close(os.open(purge, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except OSError:
+        return False
+    try:
+        try:
+            apres = fichier.stat()
+        except OSError:
+            return False
+        if ((apres.st_mtime_ns, apres.st_size) != (avant.st_mtime_ns, avant.st_size)
+                or _lire_verrou(fichier) is not None):
+            return False
+        _supprimer_verrou(fichier)
+        return True
+    finally:
+        _supprimer_verrou(purge)
+
+
 @contextlib.contextmanager
 def verrou(nom: str, owner: str, stale_after: int = 600, attente: int = 0,
            racine: Path | None = None):
@@ -2113,6 +2150,14 @@ def verrou(nom: str, owner: str, stale_after: int = 600, attente: int = 0,
                 # corrompue (écriture interrompue, disque en cause) tournait
                 # sinon en boucle active, sans jamais lever BusyError ni
                 # rendre la main (revue de code du 0eab463, bug #3).
+                # Une écriture en cours ne laisse la marque illisible que
+                # quelques microsecondes. Restée illisible au-delà, elle est
+                # abandonnée : un disque plein (Errno 28) laissait des verrous
+                # de 0 octet, et plus rien ne démarrait sans les effacer à la
+                # main (issue #165). Même purge sous mutex que pour un
+                # propriétaire mort, si la marque n'a pas bougé entre-temps.
+                if _purger_verrou_illisible(fichier):
+                    continue
                 if time.monotonic() >= limite:
                     raise BusyError(f"verrou illisible ou corrompu : {fichier}")
                 time.sleep(0.05)
