@@ -2206,9 +2206,16 @@ def _purger_orphelins(input_dir: Path, clips: dict, jours: int,
     orphelins étaient identiques, octet pour octet, au clip inscrit au même
     instant. Seul un nom au format de l'application, à sa place, plus ancien
     que la durée choisie d'après l'instant qu'il porte, et non modifié depuis
-    une heure, est effacé."""
+    une heure, est effacé.
+
+    Une entrée purgée ou exclue ne protège pas son fichier : un clip purgé
+    puis téléchargé de nouveau au même chemin revient sur disque, mais sa
+    marque de purge ne recule jamais (_ecrire_registre). La conservation
+    sautait alors l'entrée, déjà purgée, et cette fonction le fichier, de
+    chemin connu (0.30.6, issue #165)."""
     connus = {str(entry.get("path")) for entry in clips.values()
-              if isinstance(entry, dict) and entry.get("path")}
+              if isinstance(entry, dict) and entry.get("path")
+              and not entry.get("purged_at") and not entry.get("excluded")}
     limite_mtime = time.time() - ORPHELIN_AGE_MIN_S
     supprimes = 0
     for fichier in input_dir.glob("*/*/*.mp4"):
@@ -2239,20 +2246,8 @@ def _elaguer_derives(args, state_path: Path, aujourdhui: dt.date) -> int:
     input_dir = args.input.resolve()
     supprimes = 0
 
-    normalized_dir = args.normalized_output.resolve()
-    if normalized_dir.is_dir():
-        for entry in read_registry(state_path).values():
-            if not isinstance(entry, dict) or not entry.get("purged_at"):
-                continue
-            chemin = entry.get("path")
-            if not isinstance(chemin, str) or not chemin:
-                continue
-            segment = (normalized_dir / chemin).resolve()
-            if runtime.est_relatif_a(segment, normalized_dir) and segment.is_file():
-                segment.unlink(missing_ok=True)
-                supprimes += 1
-        _retirer_dossiers_vides(normalized_dir)
-
+    # Les bruts d'abord : un brut effacé ici libère son normalisé et sa
+    # vignette au même passage.
     if args.keep_clips_days and input_dir.is_dir():
         with runtime.verrou("registre", "conservation", stale_after=60, attente=10):
             orphelins = _purger_orphelins(
@@ -2260,6 +2255,25 @@ def _elaguer_derives(args, state_path: Path, aujourdhui: dt.date) -> int:
         if orphelins:
             _retirer_dossiers_vides(input_dir)
         supprimes += orphelins
+
+    # Un normalisé est une copie de travail de son brut, au même chemin
+    # relatif : sans brut, ni dans Blink_Clips ni dans Blink_Excluded, il ne
+    # peut plus servir. La règle couvre toutes les façons dont le brut a pu
+    # partir, au lieu de s'en remettre aux marques du registre, qui en
+    # laissaient (issue #165, 0.30.6). Dossier des bruts absent (disque
+    # démonté) : rien n'est effacé.
+    normalized_dir = args.normalized_output.resolve()
+    if normalized_dir.is_dir() and input_dir.is_dir():
+        exclus = args.excluded_output.resolve()
+        for segment in normalized_dir.rglob("*.mp4"):
+            if segment.name.endswith(".tmp.mp4"):
+                continue  # en cours d'encodage (normalize_clip)
+            relatif = segment.relative_to(normalized_dir)
+            if (input_dir / relatif).is_file() or (exclus / relatif).is_file():
+                continue
+            segment.unlink(missing_ok=True)
+            supprimes += 1
+        _retirer_dossiers_vides(normalized_dir)
 
     vignettes = input_dir.parent / ".blink_thumbs"
     for genre, racines in _racines_vignettes(args, input_dir).items():

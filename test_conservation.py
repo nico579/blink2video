@@ -18,6 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import blink_models
 import blink_registre
 import merge_daily as md
 import runtime
@@ -298,6 +299,28 @@ class Derives(Base):
         self.purger(keep_clips_days=2, purge_only=True)
         self.assertTrue(vignette.exists())
 
+    def test_normalise_sans_brut_efface_meme_sans_marque(self):
+        """0.30.6 : 3 normalisés restaient, leur entrée n'étant pas marquée
+        purgée. Seule compte désormais la présence du brut."""
+        self.clip("a", RECENT)
+        garde = self.fichier("normalized", "Salon", "a.mp4")
+        sans_brut = self.fichier("normalized", "Salon", "fantome.mp4")
+        ecarte = self.fichier("normalized", "Salon", "e.mp4")
+        self.fichier("excluded", "Salon", "e.mp4")
+        en_cours = self.fichier("normalized", "Salon", "z.tmp.mp4")
+
+        self.purger(keep_clips_days=2, purge_only=True)
+
+        self.assertFalse(sans_brut.exists())
+        self.assertTrue(garde.exists() and ecarte.exists() and en_cours.exists())
+
+    def test_normalises_gardes_si_les_bruts_sont_absents(self):
+        """Dossier des bruts démonté : aucun normalisé n'est pris pour orphelin."""
+        segment = self.fichier("normalized", "Salon", "a.mp4")
+        (self.racine / "clips").rmdir()
+        self.purger(keep_daily_days=2)
+        self.assertTrue(segment.exists())
+
 
 class Orphelins(Base):
     """Issue #165 : un brut qu'aucune entrée ne désigne (copie du bug #151,
@@ -339,6 +362,63 @@ class Orphelins(Base):
         orphelin = self.orphelin(VIEUX)
         self.purger(keep_daily_days=2)
         self.assertTrue(orphelin.exists())
+
+
+class RevenusApresPurge(Base):
+    """Issue #165, 0.30.6 : un clip purgé par la conservation puis téléchargé
+    de nouveau au même chemin. La marque de purge ne recule jamais à
+    l'écriture du registre (_ecrire_registre) : l'entrée reste « purgée »
+    alors que le fichier est revenu. La conservation sautait l'entrée
+    (purgée), la purge des orphelins le fichier (chemin connu)."""
+
+    class Clip:
+        def __init__(self, jour):
+            self.id = 11575657312
+            self.name = "Carport"
+            self.created_at = dt.datetime.combine(
+                jour, dt.time(10, 58, 23), tzinfo=dt.timezone.utc)
+            self.device_id = "cam-1"
+            self.network_id = "7"
+
+    class Sync:
+        sync_id = "hub-1"
+        network_id = "7"
+
+    def telecharger(self, clip, age_s=7200):
+        sortie = self.racine / "clips"
+        etat = blink_registre.load_download_state(sortie)
+        cible = blink_models.target_path(sortie, clip, sync=self.Sync())
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        cible.write_bytes(mp4_structurel())
+        instant = time.time() - age_s
+        os.utime(cible, (instant, instant))
+        blink_registre.remember_download(etat, self.Sync(), "Maison", clip, sortie, cible)
+        blink_registre.save_download_state(sortie, etat)
+        return cible
+
+    def test_clip_revenu_apres_sa_purge_repart(self):
+        clip = self.Clip(VIEUX)
+        cible = self.telecharger(clip)
+        self.purger(keep_clips_days=2, purge_only=True)
+        self.assertFalse(cible.exists())
+
+        # Téléchargé de nouveau, plus tard, au même chemin.
+        self.telecharger(clip)
+        self.assertTrue(cible.exists())
+        entree = next(iter(self.lire_registre().values()))
+        self.assertTrue(entree.get("purged_at"), "la marque de purge ne recule pas")
+
+        self.purger(keep_clips_days=2, purge_only=True)
+        self.assertFalse(cible.exists())
+
+    def test_clip_revenu_recent_reste(self):
+        """Écrit il y a moins d'une heure : peut-être en cours d'inscription."""
+        clip = self.Clip(VIEUX)
+        cible = self.telecharger(clip)
+        self.purger(keep_clips_days=2, purge_only=True)
+        self.telecharger(clip, age_s=60)
+        self.purger(keep_clips_days=2, purge_only=True)
+        self.assertTrue(cible.exists())
 
 
 if __name__ == "__main__":
