@@ -1424,6 +1424,9 @@ def collect(paths: dict, timezone: ZoneInfo, ffmpeg: str = "",
     return {
         "clips": clips,
         "cameras": sorted({clip["camera"] for clip in clips}),
+        # Format de l'heure des clips dans la page (issue #160) : « time »
+        # reste HH:MM:SS, qui sert au tri ci-dessus ; la page le met en forme.
+        "clock": runtime.lire_reglages()["clock"],
         "passages": runtime.passages(),
         "sources": provenances(entries),
         # Permet à la page de dire « X clips sur Y connus » et de proposer

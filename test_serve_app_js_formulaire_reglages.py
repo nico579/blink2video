@@ -257,8 +257,11 @@ function capturer() {
             "reglages": dict(REGLAGES, timestamp=False),
         }], [{"type": "case", "id": "timestamp", "checked": True}])
         premiere = resultat["captures"][0]
-        for identifiant in ("fontSize", "fontColor", "boxOpacity", "clock"):
+        for identifiant in ("fontSize", "fontColor", "boxOpacity"):
             self.assertTrue(premiere["champs"][identifiant]["disabled"])
+        # Le format de l'heure règle aussi l'heure des clips dans la page
+        # (issue #160) : jamais grisé.
+        self.assertFalse(premiere["champs"]["clock"]["disabled"])
         apres_coche = resultat["apresActions"][0]
         for identifiant in ("fontSize", "fontColor", "boxOpacity", "clock"):
             self.assertFalse(apres_coche["champs"][identifiant]["disabled"])

@@ -17,7 +17,7 @@ class HarnaisClips(unittest.TestCase):
             raise unittest.SkipTest("node introuvable")
         source = Path(__file__).with_name("serve_app.js").read_text(encoding="utf-8")
         fragments = []
-        for nom in ("visible", "duration", "restaurerTaillePageClips", "navigationClips", "changerPageClips", "renderClips", "card", "load", "appliquerFiltre",
+        for nom in ("visible", "duration", "restaurerTaillePageClips", "navigationClips", "changerPageClips", "renderClips", "heureAffichee", "card", "load", "appliquerFiltre",
                     "suppressionProposee", "casesPage", "barreSelectionPage", "majSelectionPage", "stagerPage",
                     "stagerExclusion", "stagerSuppression"):
             match = re.search(rf"^(?:async )?function {nom}\(.*?^\}}", source, re.MULTILINE | re.DOTALL)
