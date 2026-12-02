@@ -4,7 +4,7 @@
 # run.sh. La version suit runtime.VERSION et l'image épinglée dans build.yaml
 # la même version ; test_addon_version.py échoue si l'un des trois dérive.
 name: Blink2Video
-version: "0.30.6"
+version: "0.30.7"
 slug: blink2video
 description: >-
   Local dashboard and clip archive for Blink cameras, with daily, weekly and
