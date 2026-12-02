@@ -125,6 +125,7 @@ LIBELLES = {
         "camera_id_duplique": "Identifiant de caméra dupliqué dans le compte Blink.",
         "camera_nom_ambigu": "Nom de caméra ambigu : {identite}. Utilisez son identifiant stable.",
         "camera_inconnue_id": "Caméra inconnue : {identite}",
+        "reprise_module_echec": "Reprise du module « {module} » sans caméra échouée ({type}) : nouvel essai dans une minute.",
         "systeme_nom_ambigu": "Nom de système ambigu : {identite}",
         "systeme_inconnu_id": "Système inconnu : {identite}",
         "sync_introuvable": "Sync Module introuvable (réseau {reseau}, module {module}).",
@@ -272,6 +273,7 @@ LIBELLES = {
         "camera_id_duplique": "Duplicate camera identifier in the Blink account.",
         "camera_nom_ambigu": "Ambiguous camera name: {identite}. Use its stable identifier.",
         "camera_inconnue_id": "Unknown camera: {identite}",
+        "reprise_module_echec": "Retrying module “{module}”, which has no camera, failed ({type}): trying again in a minute.",
         "systeme_nom_ambigu": "Ambiguous system name: {identite}",
         "systeme_inconnu_id": "Unknown system: {identite}",
         "sync_introuvable": "Sync Module not found (network {reseau}, module {module}).",
@@ -1782,11 +1784,50 @@ class BlinkSession:
     chez Amazon : on la garde donc ouverte, et on lui parle depuis les fils du
     serveur HTTP via `call`."""
 
+    # Intervalle minimal entre deux reprises d'un même module resté sans
+    # caméra (issue #172) : une par minute, pas une par requête.
+    REPRISE_MODULE_S = 60
+
     def __init__(self):
         self.lock = threading.Lock()
         self.loop = None
         self.session = None
         self.blink = None
+        self.reprises = {}
+
+    async def _reprendre_modules_vides(self, blink) -> None:
+        """Relance l'initialisation d'un module resté sans caméra (#172).
+
+        blinkpy ne remplit sync.cameras qu'une fois, dans SyncModule.start(),
+        et seulement si la description du module et son état réseau ont
+        répondu juste avant ; refresh() ne la reconstruit jamais. Un module
+        qui répond mal à cet instant (lenteur, caméras hors ligne qui lèvent
+        sync_module_error) reste vide jusqu'au redémarrage du serveur :
+        « Unknown camera » pour toutes ses caméras, alors que leurs clips se
+        téléchargent. On rejoue donc start(), le chemin d'initialisation de
+        blinkpy, au plus une fois par minute, pour un module dont camera_list
+        (la liste du compte, établie à la connexion indépendamment de start)
+        annonce des caméras alors que sync.cameras est vide. Un module qui a
+        ses caméras n'est jamais relancé : ses objets caméra servent peut-être
+        à un direct en cours ; un module réellement vide non plus."""
+        maintenant = time.monotonic()
+        repris = False
+        for nom, sync in list((getattr(blink, "sync", None) or {}).items()):
+            if getattr(sync, "cameras", None) or not getattr(sync, "camera_list", None):
+                continue
+            if maintenant - self.reprises.get(nom, float("-inf")) < self.REPRISE_MODULE_S:
+                continue
+            self.reprises[nom] = maintenant
+            try:
+                await sync.start()
+            except Exception as erreur:  # une reprise ratée attend la suivante
+                print(msg("reprise_module_echec", module=nom,
+                          type=type(erreur).__name__), flush=True)
+                continue
+            repris = repris or bool(getattr(sync, "cameras", None))
+        fusionner = getattr(blink, "merge_cameras", None)
+        if repris and callable(fusionner):
+            blink.cameras = fusionner()
 
     def _ensure_loop(self):
         if self.loop is None:
@@ -1816,6 +1857,7 @@ class BlinkSession:
                         self.blink = await blink_auth.connect_saved(self.session)
                     if self.blink is None:
                         raise RuntimeError(msg("session_absente_expiree"))
+                    await self._reprendre_modules_vides(self.blink)
                     return await coroutine_factory(self.blink)
                 finally:
                     finished.set()
