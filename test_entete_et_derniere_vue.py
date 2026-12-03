@@ -77,7 +77,7 @@ class EnteteDeLaPage(unittest.TestCase):
             self.assertIn(f'id="{identifiant}"', modele)
         for cle in ("reglages.entete", "reglages.entete.hint", "reglages.entete.titre",
                     "reglages.entete.icone"):
-            self.assertEqual(SOURCE.count(f'"{cle}":'), 2, cle)
+            self.assertEqual(SOURCE.count(f'"{cle}":'), 3, cle)
 
 
 class EnteteDansLeFichierDeReglages(unittest.TestCase):

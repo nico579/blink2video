@@ -26,6 +26,11 @@ time: contributions are welcome, and these few rules keep them manageable.
   "From source" under "Getting started" in the README.
 - The code and its comments are mostly in French. Comments in English are
   fine: they will be harmonized when merging.
+- The interface speaks French, English and German. A new message goes into
+  all three tables (`LIBELLES` in the Python modules, `I18N` in
+  `serve_app.js`); `test_langue_allemande.py` checks that none is missing.
+  The German was written without a native speaker: corrections from one
+  are very welcome.
 
 ## Sensitive areas
 

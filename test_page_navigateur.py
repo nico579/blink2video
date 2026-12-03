@@ -117,6 +117,12 @@ class PageBlink2video(unittest.TestCase):
         expect(self.page.locator("html")).to_have_attribute("lang", "en")
         expect(self.page.locator("#refresh")).to_have_text("↻ Refresh")
         expect(self.page.locator("#reglagesButton")).to_have_text("⚙ Settings…")
+        # Allemand (issue #176).
+        self.page.locator('header [data-lang-btn="de"]').click()
+        expect(self.page.locator("html")).to_have_attribute("lang", "de")
+        expect(self.page.locator("#refresh")).to_have_text("↻ Aktualisieren")
+        expect(self.page.locator("#reglagesButton")).to_have_text("⚙ Einstellungen…")
+        expect(self.page.locator('header [data-lang-btn="de"]')).to_have_class(re.compile("active"))
         self.page.locator('header [data-lang-btn="fr"]').click()
         expect(self.page.locator("#refresh")).to_have_text("↻ Actualiser")
 

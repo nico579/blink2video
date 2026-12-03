@@ -225,8 +225,8 @@ class StructureDeLaPage(unittest.TestCase):
         cles += ["masquees.none", "live.toutesMasquees"]
         self.assertTrue(len(cles) >= 8, cles)
         for cle in cles:
-            self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 2,
-                             f"{cle} : attendu une fois en français et une fois en anglais")
+            self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 3,
+                             f"{cle} : attendu une fois par langue (fr, en, de)")
 
 
 if __name__ == "__main__":

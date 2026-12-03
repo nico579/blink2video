@@ -662,6 +662,20 @@ LIBELLES = {
         "echec_demarrage_enregistrement": "could not start the disk recording, {erreur}",
         "filet_declenche": "{secondes}s safety net triggered, connectionState was still {etat}",
     },
+    "de": {
+        "flux_interrompu": "Lesen des Streams unterbrochen, {erreur}",
+        "nal_sans_fin": "H.264-Zugriffseinheit ohne erkennbares Ende",
+        "navigateur_ne_consomme_plus": "Der Browser liest den Videostream nicht mehr",
+        "enregistrement_trop_lent": "Aufnahme beendet: Start zu langsam",
+        "echec_arret_enregistrement": "Aufnahme konnte beim Schließen nicht beendet werden, {erreur}",
+        "aiortc_absent": "aiortc ist nicht installiert (pip install -r requirements.txt)",
+        "flux_arrete_avant_image": "Der Blink-Stream endete vor dem ersten Bild.",
+        "aucune_image": "Die Kamera hat kein Bild gesendet. Außer Reichweite des Moduls, im Ruhezustand oder bereits mit einer anderen Sitzung beschäftigt.",
+        "h264_negocie": "H.264-Quelle {source}, ausgehandelter Decoder {reception}, ohne Neukodierung",
+        "flux_arrete_negociation": "Der Blink-Stream endete während der Aushandlung.",
+        "echec_demarrage_enregistrement": "Die Aufnahme auf die Festplatte konnte nicht gestartet werden, {erreur}",
+        "filet_declenche": "Sicherheitsnetz nach {secondes} s ausgelöst, connectionState war noch {etat}",
+    },
 }
 
 

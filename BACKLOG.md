@@ -7,6 +7,13 @@ savoir ce qui reste. Dernier nettoyage : 2026-10-07 (décisions du jour : Electr
 
 ## À décider ou à faire
 
+- **Allemand dans nico579-commons (suite de l'issue #176).** blink2video parle allemand depuis
+  la 0.31.0, mais trois textes viennent du commun, qui ne connaît que le français et l'anglais :
+  le menu de l'icône (`tray.LIBELLES`), les messages de mise à jour (`maj_install.LIBELLES_PERMUTATION`,
+  `LIBELLES_BANDEAU`, `maj_archive.LIBELLES`) et ceux de l'amorçage depuis les sources
+  (`amorcage.LIBELLES`, copié tel quel dans `_amorcage.py`). Tous retombent sur l'anglais en attendant.
+  À faire lors de la passe de fin sur le commun, en version corrective, puis recopier `_amorcage.py`.
+
 - **Test hebdomadaire des fournisseurs de lidar2map : il reste la clé de fi-maanmittauslaitos.**
   Le workflow « Smoke providers » (lundi) était rouge chaque semaine depuis le 2026-08-17, sans alerte.
   Réparé le 2026-10-07 (lidar2map 1.60.2) : de-sh (le serveur n'envoie pas son certificat intermédiaire,

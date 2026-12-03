@@ -53,11 +53,14 @@ def _modules():
 
 
 def _tables_bilingues(arbre):
-    """Dictionnaires littéraux dont les clés sont exactement "fr" et "en"."""
+    """Dictionnaires littéraux dont les clés sont exactement "fr" et "en",
+    plus "de" depuis l'allemand (issue #176). La copie du commun
+    (_amorcage.py) reste à deux langues : le commun ne connaît pas encore
+    l'allemand."""
     for noeud in ast.walk(arbre):
         if isinstance(noeud, ast.Dict):
-            cles = {cle.value for cle in noeud.keys if isinstance(cle, ast.Constant)}
-            if cles == {"fr", "en"} and len(noeud.keys) == 2:
+            cles = [cle.value for cle in noeud.keys if isinstance(cle, ast.Constant)]
+            if len(cles) == len(noeud.keys) and set(cles) in ({"fr", "en"}, {"fr", "en", "de"}):
                 yield noeud
 
 

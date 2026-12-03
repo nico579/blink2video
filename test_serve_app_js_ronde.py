@@ -409,8 +409,8 @@ class Structure(unittest.TestCase):
         cles |= set(re.findall(r'\bt[f]?\("(ronde\.[\w.]+)"', SOURCE))
         self.assertTrue(len(cles) >= 12, cles)
         for cle in sorted(cles):
-            self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 2,
-                             f"{cle} : attendu une fois en français et une fois en anglais")
+            self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 3,
+                             f"{cle} : attendu une fois par langue (fr, en, de)")
 
     def test_la_ronde_couvre_la_fenetre_et_masque_les_boutons_des_cartes(self):
         self.assertRegex(CSS, r"#ronde \{ position:fixed; inset:0; z-index:100;")
