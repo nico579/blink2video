@@ -350,7 +350,7 @@ globalThis.lireExtra = () => ({maitres, cochees:Object.entries(cartes).filter(([
         js = Path(__file__).with_name("serve_app.js").read_text(encoding="utf-8")
         for cle in ("selection.page", "selection.page.discard", "selection.page.discard.title",
                     "selection.page.delete", "selection.page.delete.title"):
-            self.assertEqual(js.count(f'"{cle}":'), 2, cle)
+            self.assertEqual(js.count(f'"{cle}":'), 3, cle)
 
 
 class TestsBarrePagination(unittest.TestCase):
@@ -383,7 +383,7 @@ class TestsBarrePagination(unittest.TestCase):
         self.assertIn('$("barrePagination").onchange', js)
         self.assertIn('$("barrePagination").checked = barrePaginationHaute', js)
         for cle in ("reglages.barrePagination", "reglages.barrePagination.title"):
-            self.assertEqual(js.count(f'"{cle}":'), 2, cle)       # français et anglais
+            self.assertEqual(js.count(f'"{cle}":'), 3, cle)       # français, anglais et allemand
 
     def test_la_hauteur_de_l_entete_est_publiee_en_variable_css(self):
         js = Path(__file__).with_name("serve_app.js").read_text(encoding="utf-8")

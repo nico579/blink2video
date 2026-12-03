@@ -87,7 +87,7 @@ class TestsBoutonVerifierMaj(unittest.TestCase):
         self.assertIn('fetch("/api/maj/verifier"', script)
         for cle in ("reglages.checkUpdates", "reglages.checkUpdates.none",
                     "reglages.checkUpdates.found", "reglages.checkUpdates.offline"):
-            self.assertEqual(script.count(f'"{cle}":'), 2, cle)
+            self.assertEqual(script.count(f'"{cle}":'), 3, cle)
 
 
 if __name__ == "__main__":

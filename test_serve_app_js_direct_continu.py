@@ -106,7 +106,7 @@ class TestsDirectContinu(unittest.TestCase):
         self.assertIn('case "continu":', s)
         for cle in ("camera.continuous", "camera.continuous.title",
                     "camera.continuous.title.battery"):
-            self.assertEqual(s.count(f'"{cle}":'), 2, cle)
+            self.assertEqual(s.count(f'"{cle}":'), 3, cle)
 
 
 if __name__ == "__main__":

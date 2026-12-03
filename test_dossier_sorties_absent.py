@@ -222,7 +222,7 @@ class TestsServe(BaseDisqueDemonte):
 
     def test_bandeau_traduit_et_present_dans_la_page(self):
         code = Path(serve.__file__).with_name("serve_app.js").read_text(encoding="utf-8")
-        self.assertEqual(code.count('"dossier.absent":'), 2)
+        self.assertEqual(code.count('"dossier.absent":'), 3)
         self.assertEqual(code.count('$("dossierAbsent")'), 1)
         self.assertIn('id="dossierAbsent"', serve.PAGE)
 

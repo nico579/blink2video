@@ -60,7 +60,8 @@ def creer(simulation: bool = False) -> int:
         autostart.commande(("start", "--open-browser")),
         runtime.app_dir(),
         _icone(),
-        "Ouvrir blink2video" if langue == "fr" else "Open blink2video",
+        {"fr": "Ouvrir blink2video", "en": "Open blink2video",
+         "de": "blink2video öffnen"}[langue],
         # Exécutable en mode console (console=True dans le .spec) : il ne peut
         # pas se lancer sans fenêtre, seulement réduite d'emblée sous Windows,
         # ou dans un terminal sous Linux.

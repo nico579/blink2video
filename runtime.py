@@ -357,9 +357,19 @@ def ecrire_reglages(usb_minutes: int, cloud_minutes: int, port: int, timestamp: 
 
 LANGUE = "blink_langue.txt"
 
+# Langues de l'interface. L'allemand est venu en troisième (issue #176) ;
+# une langue de plus s'ajoute ici, dans chaque table LIBELLES, dans I18N de
+# serve_app.js et dans les boutons de langue de la page.
+LANGUES = ("fr", "en", "de")
+
+
+def langue_connue(code: str) -> str:
+    """Le code s'il désigne une langue de l'interface, sinon « fr »."""
+    return code if code in LANGUES else "fr"
+
 
 def lire_langue() -> str:
-    """Langue de la dernière page web chargée, « fr » ou « en ».
+    """Langue de la dernière page web chargée, l'un des codes de LANGUES.
 
     Fichier absent (rien encore chargé) ou illisible : « fr », le même
     défaut que detectLang() côté navigateur quand la langue système n'est
@@ -369,29 +379,34 @@ def lire_langue() -> str:
         contenu = (app_dir() / LANGUE).read_text(encoding="utf-8").strip()
     except OSError:
         return "fr"
-    return "en" if contenu == "en" else "fr"
+    return langue_connue(contenu)
 
 
 def ecrire_langue(code: str) -> None:
     """Mémorise la langue affichée par la page web (POST /api/lang), à
     chaque chargement ou changement explicite - pas seulement le choix
     manuel : sans ça, un premier lancement jamais retouché aux boutons
-    FR/EN laisserait le menu du systray dans le défaut, même si la page
+    de langue laisserait le menu du systray dans le défaut, même si la page
     s'affichait déjà en anglais (langue détectée du navigateur)."""
-    _ecrire_texte_atomique(app_dir() / LANGUE, "en" if code == "en" else "fr")
+    _ecrire_texte_atomique(app_dir() / LANGUE, langue_connue(code))
 
 
 def traduire(libelles: dict, cle: str, **valeurs) -> str:
     """Rend libelles[langue][cle] dans la langue de la page (lire_langue()),
     formatée avec valeurs au besoin.
 
-    Même dictionnaire bilingue à deux clés "fr"/"en" que LIBELLES dans
-    tray.py, réutilisé ici pour les messages que les commandes (download,
-    login, merge...) impriment sur leur propre sortie standard : ces
-    processus n'ont pas de page web à qui déléguer la traduction, seulement
-    le fichier `blink_langue.txt` laissé par le dernier chargement de la
-    page (issue GitHub #6 : ces messages restaient tout en français)."""
-    texte = libelles[lire_langue()][cle]
+    Même dictionnaire par langue que LIBELLES dans tray.py, réutilisé ici
+    pour les messages que les commandes (download, login, merge...)
+    impriment sur leur propre sortie standard : ces processus n'ont pas de
+    page web à qui déléguer la traduction, seulement le fichier
+    `blink_langue.txt` laissé par le dernier chargement de la page (issue
+    GitHub #6 : ces messages restaient tout en français).
+
+    Une clé absente de la langue demandée se rend en anglais, comme le fait
+    gettext : c'est le cas des messages de mise à jour venus du commun, qui
+    ne connaît que le français et l'anglais."""
+    textes = libelles.get(lire_langue(), {})
+    texte = textes[cle] if cle in textes else libelles["en"][cle]
     return texte.format(**valeurs) if valeurs else texte
 
 
@@ -448,6 +463,31 @@ _LIBELLES_RUNTIME = {
         "publication_en_cours": "progress publication in progress",
         "verbe_inconnu": "unknown verb: {verbe}",
         "dossier_sorties_absent": "Videos folder not found: {dossier}. Nothing will be written there until it is back. Is its disk mounted?",
+    },
+    "de": {
+        "repetition": "Wiederholung alle {minutes} Min. Strg+C zum Beenden.",
+        "tour_interrompu": "Durchlauf durch einen Fehler unterbrochen, neuer Versuch beim nächsten: {erreur}",
+        "arret": "\nBeendet.",
+        "aide_loop": "alle N Minuten wiederholen statt einmal auszuführen (Standard 10)",
+        "reprise_reportee": "Wiederherstellung des Zustands verschoben: {erreur}",
+        "echec_marqueur_restauration": "Anfangsmarkierung fehlgeschlagen und Einstellungen nicht wiederherstellbar: {detail}",
+        "arret_en_cours": "wird beendet",
+        "purge_verrou_en_cours": "Bereinigung der Sperre für „{owner}“ läuft bereits",
+        "verrou_reserve": "bereits von „{owner}“ (PID {pid}) seit {age} s reserviert",
+        "pas_un_verbe": "„{element}“ ist kein Befehl",
+        "cadence_entiere": "das Intervall muss eine ganze Zahl von Minuten sein",
+        "cadence_positive": "das Intervall muss größer als null sein",
+        "jours_entier": "die Anzahl der Tage muss eine ganze Zahl sein",
+        "jours_positifs": "die Anzahl der Tage muss null oder größer sein",
+        "port_entier": "der Port muss eine ganze Zahl sein",
+        "port_plage": "der Port muss zwischen 1 und 65535 liegen",
+        "journal_repetition": "Wiederholung alle {minutes} Min.",
+        "journal_tour_interrompu": "Durchlauf durch einen Fehler unterbrochen, neuer Versuch beim nächsten: {erreur}",
+        "journal_arret_repetition": "Wiederholung beendet",
+        "verrou_inaccessible": "Sperre wird gerade entfernt oder ist nicht zugänglich: {fichier}",
+        "publication_en_cours": "Fortschrittsmeldung läuft",
+        "verbe_inconnu": "unbekannter Befehl: {verbe}",
+        "dossier_sorties_absent": "Videoordner nicht gefunden: {dossier}. Dort wird nichts geschrieben, bis er wieder da ist. Ist sein Laufwerk eingebunden?",
     },
 }
 
@@ -608,48 +648,62 @@ class Verbe(NamedTuple):
     module: str
     fr: str
     en: str
+    de: str
 
 
 VERBES = {
     "login": Verbe(ENTREE,
               "se connecter au compte Blink, vérification en deux étapes gérée",
-              "sign in to the Blink account, two-step verification handled"),
+              "sign in to the Blink account, two-step verification handled",
+              "beim Blink-Konto anmelden, mit Zwei-Faktor-Bestätigung"),
     "list": Verbe(ENTREE,
              "ce que contient le module de synchronisation en ce moment",
-             "what the Sync Module currently holds"),
+             "what the Sync Module currently holds",
+             "was das Sync-Modul gerade enthält"),
     "download": Verbe(ENTREE,
                  "récupérer les nouveaux clips avant que la rotation ne les efface",
-                 "fetch new clips before rotation erases them"),
+                 "fetch new clips before rotation erases them",
+                 "neue Clips abholen, bevor die Rotation sie löscht"),
     "merge": Verbe("merge_daily",
               "normaliser, horodater et assembler jour, semaine et mois",
-              "normalize, stamp and assemble day, week and month"),
+              "normalize, stamp and assemble day, week and month",
+              "Tag, Woche und Monat normalisieren, mit Zeitstempel versehen und zusammenfügen"),
     "watch": Verbe("watch",
               "contrôler l'état de l'installation et alerter s'il se dégrade",
-              "check the installation and alert when it degrades"),
+              "check the installation and alert when it degrades",
+              "die Installation prüfen und warnen, wenn sie sich verschlechtert"),
     "serve": Verbe("serve",
               "servir l'interface web, pour regarder, écarter, voir en direct",
-              "serve the web interface, to watch, discard, see live"),
+              "serve the web interface, to watch, discard, see live",
+              "die Weboberfläche bereitstellen: ansehen, aussortieren, live schauen"),
     "start": Verbe(ENTREE,
              "tout lancer avec les réglages recommandés",
-             "start everything with the recommended settings"),
+             "start everything with the recommended settings",
+             "alles mit den empfohlenen Einstellungen starten"),
     "open": Verbe(ENTREE,
             "ouvrir l'interface web dans le navigateur",
-            "open the web interface in the browser"),
+            "open the web interface in the browser",
+            "die Weboberfläche im Browser öffnen"),
     "stop": Verbe(ENTREE,
             "arrêter l'instance qui tourne en fond",
-            "stop the instance running in the background"),
+            "stop the instance running in the background",
+            "die im Hintergrund laufende Instanz beenden"),
     "restart": Verbe(ENTREE,
                "arrêter puis relancer avec les réglages actuels",
-               "stop then relaunch with the current settings"),
+               "stop then relaunch with the current settings",
+               "beenden und mit den aktuellen Einstellungen neu starten"),
     "update": Verbe("maj",
               "installer la dernière version publiée",
-              "install the latest published release"),
+              "install the latest published release",
+              "die neueste veröffentlichte Version installieren"),
     "autostart": Verbe("autostart",
                   "inscrire à l'ouverture de session la commande qui suit",
-                  "register the command that follows with your session"),
+                  "register the command that follows with your session",
+                  "den folgenden Befehl beim Anmelden ausführen lassen"),
     "smoketest": Verbe("smoketest",
                   "vérifier que l'installation fonctionne sur cette machine",
-                  "check that the installation works on this machine"),
+                  "check that the installation works on this machine",
+                  "prüfen, ob die Installation auf diesem Rechner funktioniert"),
 }
 
 # Verbes confiés à un autre programme, déduits de la table ci-dessus.

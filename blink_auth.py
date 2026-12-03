@@ -75,6 +75,19 @@ LIBELLES = {
         "session_reutilisee": "Reusing the session saved in {config}...",
         "session_invalide": "The saved session is no longer valid.",
     },
+    "de": {
+        "session_illisible_fichier": "Sitzung nicht lesbar [Datei]. Eine erneute Anmeldung ist nötig.",
+        "session_illisible_json": "Sitzung nicht lesbar [JSON-Daten]. Eine erneute Anmeldung ist nötig.",
+        "session_illisible_schema": "Sitzung nicht lesbar [JSON-Struktur]. Eine erneute Anmeldung ist nötig.",
+        "connexion_titre": "\nAnmeldung beim Blink-Konto",
+        "prompt_email": "E-Mail-Adresse: ",
+        "prompt_password": "Passwort (verborgen): ",
+        "prompt_code": "Blink-Code: ",
+        "code_envoye": "\nSoeben wurde ein Blink-Bestätigungscode gesendet.",
+        "code_refuse": "Code abgelehnt. Noch {remaining} Versuch(e).",
+        "session_reutilisee": "Die in {config} gespeicherte Sitzung wird wiederverwendet...",
+        "session_invalide": "Die gespeicherte Sitzung ist nicht mehr gültig.",
+    },
 }
 
 

@@ -103,7 +103,7 @@ const lireJSON = async () => {
 
     def test_les_deux_langues_ont_le_libelle(self):
         source = (Path(__file__).parent / "serve_app.js").read_text(encoding="utf-8")
-        self.assertEqual(source.count('"update.failed": '), 2)
+        self.assertEqual(source.count('"update.failed": '), 3)
 
 
 if __name__ == "__main__":

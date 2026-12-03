@@ -81,8 +81,8 @@ class StructureDeLaPage(unittest.TestCase):
         for cle in ("reglages.uniteTemperature", "reglages.uniteTemperature.C", "reglages.uniteTemperature.F"):
             with self.subTest(cle=cle):
                 self.assertIn(f'data-i18n="{cle}"', html)
-                self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 2,
-                                 "une fois en français, une fois en anglais")
+                self.assertEqual(len(re.findall(rf'"{re.escape(cle)}":', SOURCE)), 3,
+                                 "une fois par langue (fr, en, de)")
 
     def test_la_carte_n_ecrit_plus_les_degres_celsius_en_dur(self):
         self.assertNotIn("degres(c.temperature)} °C`", SOURCE)
