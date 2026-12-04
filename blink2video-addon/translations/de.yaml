@@ -1,10 +1,11 @@
 configuration:
   timezone:
-    name: Zeitzone
+    name: Zeitzone (optional)
     description: >-
-      Zeitzone für das Dashboard und die Protokolle, zum Beispiel Europe/Berlin.
-      Das Add-on wendet sie bei jedem Start erneut an, also hier ändern statt
-      in den Web-Einstellungen.
+      Leer lassen, um beim ersten Start die Zeitzone von Home Assistant zu
+      übernehmen; danach wird sie in den Einstellungen des Dashboards gewählt.
+      Ausgefüllt, zum Beispiel Europe/Berlin, wendet das Add-on sie bei jedem
+      Start erneut an und hat Vorrang vor dem Dashboard.
   trusted_hosts:
     name: Vertrauenswürdige Hosts
     description: >-

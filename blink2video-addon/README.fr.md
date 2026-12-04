@@ -31,8 +31,14 @@ jeton de session est conservé, jamais le mot de passe.
 
 | Option | Défaut | Rôle |
 |---|---|---|
-| `timezone` | `Europe/Paris` | Fuseau horaire du tableau de bord et des journaux. |
+| `timezone` | *(vide)* | Fuseau horaire du tableau de bord et des journaux. Vide : celui de Home Assistant, puis celui choisi dans les réglages du tableau de bord. |
 | `trusted_hosts` | `homeassistant.local` | Noms d'hôte, adresses IP ou sous-réseaux autorisés à ouvrir le tableau de bord. |
+
+Laissez `timezone` vide sauf pour imposer un fuseau : renseigné, l'add-on le
+réapplique à chaque démarrage, par-dessus le choix fait dans le tableau de
+bord. Installé avant la version 0.31.3 ? Vos options indiquent encore
+`Europe/Paris` : videz le champ pour rendre la main au tableau de bord, qui
+propose le fuseau de votre navigateur dans ses réglages.
 
 `trusted_hosts` est la plus importante. Le tableau de bord n'a pas de mot de
 passe : il ne répond qu'aux requêtes dont l'en-tête `Host` (et `Origin`, quand

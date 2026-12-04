@@ -31,27 +31,30 @@ PY
 
 TZ_VAL="$(option timezone)"
 TRUSTED_HOSTS="$(option trusted_hosts)"
+# Le Supervisor donne à chaque add-on le fuseau de Home Assistant dans TZ
+# (supervisor/docker/app.py, ENV_TIME) : à garder avant de le remplacer.
+TZ_HA="${TZ:-}"
 
-export TZ="${TZ_VAL:-Europe/Paris}"
 export BLINK_HOME=/data
 export BLINK_BIND=0.0.0.0
 export HOME=/home/blink2video
 
 mkdir -p "$CLIPS"
 
-# Recopie les options dans les réglages de l'application. Le fuseau et les
-# hôtes de confiance de l'add-on font foi : ils sont réappliqués à chaque
-# démarrage du conteneur, et la page web les affiche et les renvoie tels quels
-# quand on y enregistre autre chose. Le dossier des clips n'est amorcé que s'il
-# est vide, pour ne pas défaire un choix fait depuis la page.
-python - "$TZ_VAL" "$TRUSTED_HOSTS" "$CLIPS" <<'PY'
+# Recopie les options dans les réglages de l'application. Les hôtes de
+# confiance de l'add-on font foi : ils sont réappliqués à chaque démarrage du
+# conteneur. Le fuseau aussi, mais seulement s'il est renseigné ; laissé vide
+# (le défaut depuis l'issue #178), il prend celui de Home Assistant au premier
+# démarrage, puis la page web le règle librement. Le dossier des clips n'est
+# amorcé que s'il est vide, pour ne pas défaire un choix fait depuis la page.
+# Le bloc imprime le fuseau retenu, qui devient TZ pour les journaux.
+FUSEAU="$(python - "$TZ_VAL" "$TZ_HA" "$TRUSTED_HOSTS" "$CLIPS" /data/blink_reglages.json <<'PY'
 import json
 import os
 import sys
 import uuid
 
-fuseau, hotes, clips = sys.argv[1], sys.argv[2], sys.argv[3]
-chemin = "/data/blink_reglages.json"
+fuseau, fuseau_ha, hotes, clips, chemin = sys.argv[1:6]
 try:
     with open(chemin, encoding="utf-8") as fichier:
         reglages = json.load(fichier)
@@ -59,11 +62,15 @@ except FileNotFoundError:
     reglages = {}
 except (OSError, ValueError):
     # Illisible : ne jamais l'écraser, l'application le signalera elle-même.
+    print(fuseau.strip() or fuseau_ha.strip())
     sys.exit(0)
 if not isinstance(reglages, dict):
     reglages = {}
 
-reglages["timezone"] = fuseau.strip() or "Europe/Paris"
+if fuseau.strip():
+    reglages["timezone"] = fuseau.strip()
+elif not str(reglages.get("timezone") or "").strip():
+    reglages["timezone"] = fuseau_ha.strip() or "Europe/Paris"
 if hotes.strip():
     reglages["trusted_host"] = hotes.strip()
 if not str(reglages.get("dossier_sorties") or "").strip():
@@ -80,7 +87,10 @@ try:
 finally:
     if os.path.exists(temporaire):
         os.unlink(temporaire)
+print(reglages["timezone"])
 PY
+)"
+export TZ="${FUSEAU:-Europe/Paris}"
 
 # L'application tourne en blink2video (uid 1000 dans l'image) : lui confier ce
 # qu'elle doit écrire, puis redescendre vers elle. setpriv remplace le
