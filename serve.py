@@ -5377,6 +5377,14 @@ __CSS__
              placeholder="C:/chemin/vers/le/dossier">
       <button type="button" id="storageDirBrowse" data-i18n="reglages.storageDir.browse">Parcourir…</button>
     </div>
+    <div class="champCadence">
+      <label for="timezone" data-i18n="reglages.timezone">Fuseau horaire</label>
+      <select id="timezone"></select>
+    </div>
+    <p id="fuseauNavigateur" class="sub tiny" hidden>
+      <span id="fuseauNavigateurTexte"></span>
+      <button type="button" id="fuseauNavigateurUtiliser" data-i18n="reglages.timezone.use">Utiliser ce fuseau</button>
+    </p>
   </div>
   <div id="panelVideo" class="panelReglages" hidden>
     <fieldset>
@@ -5429,28 +5437,6 @@ __CSS__
         <option value="lime">
         <option value="cyan">
         <option value="orange">
-      </datalist>
-      <div class="champCadence">
-        <label for="timezone" data-i18n="reglages.timezone">Fuseau horaire</label>
-        <input type="text" id="timezone" list="fuseauxCourants" placeholder="Europe/Paris">
-      </div>
-      <datalist id="fuseauxCourants">
-        <option value="Europe/Paris">
-        <option value="Europe/London">
-        <option value="Europe/Brussels">
-        <option value="Europe/Madrid">
-        <option value="Europe/Berlin">
-        <option value="America/Montreal">
-        <option value="America/New_York">
-        <option value="America/Chicago">
-        <option value="America/Denver">
-        <option value="America/Los_Angeles">
-        <option value="Africa/Casablanca">
-        <option value="Africa/Abidjan">
-        <option value="Indian/Reunion">
-        <option value="Asia/Tokyo">
-        <option value="Australia/Sydney">
-        <option value="UTC">
       </datalist>
       <div class="champCadence">
         <label for="liveProtocol" data-i18n="reglages.liveProtocol">Protocole du direct</label>

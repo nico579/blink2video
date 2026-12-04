@@ -177,6 +177,8 @@ const I18N = {
     "reglages.clock": "Format de l'heure",
     "reglages.clock.24h": "24 h (14:05:09)", "reglages.clock.12h": "12 h (02:05:09 PM)",
     "reglages.timezone": "Fuseau horaire",
+    "reglages.timezone.browser": "Ce navigateur est à l'heure de {zone}.",
+    "reglages.timezone.use": "Utiliser ce fuseau",
     "reglages.cameraAudio.title": "Audio de la caméra",
     "reglages.cameraAudio": "Inclure le son de la caméra dans le direct et les enregistrements",
     "reglages.cameraAudio.hint": "Avec le son, les directs utilisent le mode compatible MSE et peuvent démarrer plus lentement. La lecture commence en sourdine ; écouter le son ne change pas l'enregistrement.",
@@ -408,6 +410,8 @@ const I18N = {
     "reglages.clock": "Time format",
     "reglages.clock.24h": "24h (14:05:09)", "reglages.clock.12h": "12h (02:05:09 PM)",
     "reglages.timezone": "Time zone",
+    "reglages.timezone.browser": "This browser is set to {zone}.",
+    "reglages.timezone.use": "Use this time zone",
     "reglages.cameraAudio.title": "Camera audio",
     "reglages.cameraAudio": "Include camera audio in Live View and recordings",
     "reglages.cameraAudio.hint": "With audio enabled, live sessions use compatible MSE mode and may take longer to start. Playback starts muted; listening does not change recorded audio.",
@@ -658,6 +662,8 @@ const I18N = {
     "reglages.clock.24h": "24h (14:05:09)",
     "reglages.clock.12h": "12h (02:05:09 PM)",
     "reglages.timezone": "Zeitzone",
+    "reglages.timezone.browser": "Dieser Browser ist auf {zone} eingestellt.",
+    "reglages.timezone.use": "Diese Zeitzone verwenden",
     "reglages.cameraAudio.title": "Kameraton",
     "reglages.cameraAudio": "Kameraton in Live-Ansicht und Aufnahmen einbeziehen",
     "reglages.cameraAudio.hint": "Mit Ton nutzen Live-Sitzungen den kompatiblen MSE-Modus und brauchen eventuell länger zum Starten. Die Wiedergabe startet stumm; Zuhören ändert den aufgezeichneten Ton nicht.",
@@ -948,6 +954,8 @@ function setLang(code, persist) {
   if (typeof chargerSourdine === "function" && $("reglages")?.open) chargerSourdine();
   if (typeof chargerCamerasMasquees === "function" && $("reglages")?.open) chargerCamerasMasquees();
   if (typeof chargerSuppressionAuto === "function" && $("reglages")?.open) chargerSuppressionAuto();
+  // Phrase « ce navigateur est à l'heure de… » composée par tf() : à refaire.
+  if (typeof signalerFuseauNavigateur === "function" && $("fuseauNavigateur")) signalerFuseauNavigateur();
   if (persist) localStorage.setItem("lang", _lang);
   // Envoyé à chaque appel, pas seulement un choix explicite (persist) :
   // le menu du systray (tray.py) lit cette valeur pour s'afficher dans la
@@ -4148,7 +4156,8 @@ function afficherFormulaireReglages(reglages) {
   $("boxOpacity").value = reglages.box_opacity;
   $("clock").value = reglages.clock || "24h";
   appliquerDependanceTimestamp();
-  $("timezone").value = reglages.timezone;
+  remplirFuseaux(reglages.timezone);
+  signalerFuseauNavigateur();
   $("liveProtocol").value = reglages.live_protocol;
   $("cameraAudioEnabled").checked = reglages.camera_audio_enabled ?? false;
   $("cameraAudioTrack").value = reglages.camera_audio_track ?? 0;
@@ -4205,11 +4214,75 @@ function configurerDialogueReglages(configurationInitiale) {
   basculerOngletReglages("General");
 }
 
+// ── Fuseau horaire (issue #178) ───────────────────────────────────────────
+// Une vraie liste déroulante de tous les fuseaux que connaît le navigateur,
+// plutôt qu'un champ texte à datalist : celle-ci ne propose que ce qui
+// ressemble au texte déjà saisi, si bien que, pré-remplie d'« Europe/Paris »,
+// elle ne montrait qu'elle-même. Le navigateur sait aussi dans quel fuseau
+// il se trouve (nom IANA, comme ceux que lit le serveur) : il est proposé
+// d'office à la première configuration, puis signalé s'il diffère du réglage.
+const FUSEAUX_REPLI = [
+  "Europe/Paris", "Europe/London", "Europe/Brussels", "Europe/Madrid", "Europe/Berlin",
+  "America/Montreal", "America/New_York", "America/Chicago", "America/Denver",
+  "America/Los_Angeles", "Africa/Casablanca", "Africa/Abidjan", "Indian/Reunion",
+  "Asia/Tokyo", "Australia/Sydney", "UTC",
+];
+
+function fuseauDuNavigateur() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch (erreur) {
+    return "";
+  }
+}
+
+function listeFuseaux() {
+  try {
+    if (typeof Intl.supportedValuesOf === "function") return Intl.supportedValuesOf("timeZone");
+  } catch (erreur) { /* navigateur trop ancien : liste courte ci-dessus */ }
+  return FUSEAUX_REPLI;
+}
+
+function remplirFuseaux(valeur) {
+  const noms = new Set(listeFuseaux());
+  // La valeur enregistrée reste choisissable même absente de la liste du
+  // navigateur (« UTC » n'y figure pas toujours) : sinon le <select>
+  // l'effacerait sans bruit au prochain « Appliquer ».
+  for (const nom of [valeur, fuseauDuNavigateur(), "UTC"]) if (nom) noms.add(nom);
+  $("timezone").replaceChildren(...[...noms].sort().map((nom) => {
+    const option = document.createElement("option");
+    option.value = nom;
+    option.textContent = nom;
+    return option;
+  }));
+  $("timezone").value = valeur;
+}
+
+function signalerFuseauNavigateur() {
+  const fuseau = fuseauDuNavigateur();
+  const different = !!fuseau && fuseau !== $("timezone").value;
+  $("fuseauNavigateur").hidden = !different;
+  if (different) $("fuseauNavigateurTexte").textContent = tf("reglages.timezone.browser", { zone: fuseau });
+}
+
+$("timezone").onchange = signalerFuseauNavigateur;
+$("fuseauNavigateurUtiliser").onclick = () => {
+  $("timezone").value = fuseauDuNavigateur();
+  signalerFuseauNavigateur();
+};
+
 async function ouvrirReglages(configurationInitiale = false) {
   try {
     const reglages = await lireJSON(await fetch("/api/reglages"));
     configurationInitiale = configurationInitiale || !!reglages.initial_setup;
     afficherFormulaireReglages(reglages);
+    // Première configuration : le fuseau de l'appareil plutôt que le défaut
+    // du serveur (Europe/Paris), que rien ne relie à l'utilisateur.
+    const fuseau = fuseauDuNavigateur();
+    if (configurationInitiale && fuseau) {
+      $("timezone").value = fuseau;
+      signalerFuseauNavigateur();
+    }
   } catch (erreur) { /* les champs gardent leur dernière valeur affichée */ }
   configurerDialogueReglages(configurationInitiale);
   chargerCamerasMasquees();
