@@ -3546,9 +3546,21 @@ function stagerPage(action, coche) {
   majSelectionPage();
 }
 
+// Heure d'un clip selon le réglage « Format de l'heure » (issue #160) : le
+// même que celui de l'heure incrustée, 12 h avec AM/PM comme son exemple
+// (02:05:09 PM). Le serveur envoie toujours HH:MM:SS, qui lui sert à trier.
+function heureAffichee(hms) {
+  if (data.clock !== "12h") return hms;
+  const m = /^(\d{1,2}):(\d{2}):(\d{2})$/.exec(String(hms || ""));
+  if (!m) return hms;
+  const heure = Number(m[1]);
+  const douze = String(heure % 12 || 12).padStart(2, "0");
+  return `${douze}:${m[2]}:${m[3]} ${heure < 12 ? "AM" : "PM"}`;
+}
+
 function card(c) {
   const [an, mois, jour] = c.day.split("-");
-  const ligne = [c.camera, duration(c.duration), `${jour}/${mois}/${an}`, c.time,
+  const ligne = [c.camera, duration(c.duration), `${jour}/${mois}/${an}`, heureAffichee(c.time),
                  c.model].filter(Boolean).join(" · ");
   // c.kind ("clip" ou "direct") choisit le préfixe d'URL : resolve_media()
   // (serve.py) route chacun vers sa propre racine disque, mêmes routes
@@ -4280,13 +4292,14 @@ function appliquerDependanceAudio() {
 $("cameraAudioEnabled").onchange = appliquerDependanceAudio;
 
 // Taille/couleur/opacité n'ont d'effet que si l'horodatage est incrusté :
-// grisées plutôt que retirées, même principe que les cadences ci-dessus.
+// grisées plutôt que retirées, même principe que les cadences ci-dessus. Le
+// format de l'heure, lui, règle aussi l'heure des clips dans la page (issue
+// #160) : il reste toujours modifiable.
 function appliquerDependanceTimestamp() {
   const actif = $("timestamp").checked;
   $("fontSize").disabled = !actif;
   $("fontColor").disabled = !actif;
   $("boxOpacity").disabled = !actif;
-  $("clock").disabled = !actif;
 }
 $("timestamp").onchange = appliquerDependanceTimestamp;
 
