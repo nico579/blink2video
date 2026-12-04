@@ -28,8 +28,14 @@ sends. Only a session token is stored, never the password.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `timezone` | `Europe/Paris` | Time zone used by the dashboard and the logs. |
+| `timezone` | *(empty)* | Time zone used by the dashboard and the logs. Empty: Home Assistant's own, then whatever you pick in the dashboard settings. |
 | `trusted_hosts` | `homeassistant.local` | Host names, IP addresses or subnets allowed to open the dashboard. |
+
+Leave `timezone` empty unless you want to force a zone: once filled in, the
+add-on re-applies it at every start, over any choice made in the dashboard.
+Installed before version 0.31.3? Your options still say `Europe/Paris`:
+clear the field to hand the choice back to the dashboard, which offers your
+browser's zone in its settings.
 
 `trusted_hosts` is the important one. The dashboard has no login of its own:
 it only answers requests whose `Host` header (and `Origin`, when the browser

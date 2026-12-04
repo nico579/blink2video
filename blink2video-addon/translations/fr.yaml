@@ -1,10 +1,11 @@
 configuration:
   timezone:
-    name: Fuseau horaire
+    name: Fuseau horaire (facultatif)
     description: >-
-      Fuseau horaire du tableau de bord et des journaux, par exemple
-      Europe/Paris. L'add-on le réapplique à chaque démarrage : mieux vaut le
-      changer ici que dans les réglages de la page web.
+      Vide, l'add-on prend le fuseau de Home Assistant au premier démarrage, puis
+      il se règle depuis les réglages du tableau de bord. Renseigné, par exemple
+      Europe/Paris, il est réappliqué à chaque démarrage et l'emporte sur le
+      tableau de bord.
   trusted_hosts:
     name: Hôtes de confiance
     description: >-

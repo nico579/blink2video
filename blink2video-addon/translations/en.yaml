@@ -1,10 +1,10 @@
 configuration:
   timezone:
-    name: Time zone
+    name: Time zone (optional)
     description: >-
-      Time zone used by the dashboard and the logs, for example Europe/Paris.
-      The add-on re-applies it each time it starts, so change it here rather
-      than in the web settings.
+      Leave empty to use Home Assistant's time zone on first start, then set it
+      from the dashboard settings. If filled in, for example Europe/London, the
+      add-on re-applies it each time it starts and overrides the dashboard.
   trusted_hosts:
     name: Trusted hosts
     description: >-

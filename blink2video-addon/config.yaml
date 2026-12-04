@@ -32,9 +32,11 @@ ports_description:
 webui: "http://[HOST]:[PORT:8765]"
 panel_icon: mdi:cctv
 panel_title: Blink2Video
+# Fuseau facultatif (issue #178) : vide, l'add-on prend celui de Home
+# Assistant au premier démarrage, puis la page web le règle ; renseigné, il
+# est réimposé à chaque démarrage.
 options:
-  timezone: Europe/Paris
   trusted_hosts: homeassistant.local
 schema:
-  timezone: str
+  timezone: str?
   trusted_hosts: str
