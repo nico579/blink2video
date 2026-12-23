@@ -47,8 +47,9 @@ class TestsNotifierNouveauMedia(unittest.TestCase):
         self.assertEqual(requete.get_header("Content-type"), "application/json")
         self.assertEqual(
             json.loads(requete.data.decode("utf-8")),
+            # « ai » toujours présent, null sans description IA (issue #181).
             {"camera": "Jardin", "chemin": str(Path("/donnees/Jardin/clip.mp4")),
-             "type": "clip"})
+             "type": "clip", "ai": None})
         self.assertEqual(urlopen.call_args.kwargs.get("timeout"), 10)
 
     def test_type_media_photo_transmis_tel_quel(self):

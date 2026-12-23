@@ -61,6 +61,12 @@
   /* Tout sur une ligne : en faisant défiler, le titre de jour sort de l'écran
      et l'on ne sait plus de quand datent les clips affichés. */
   .time.line { font-weight:500; font-size:13.5px; line-height:1.35; }
+  /* Description IA de Blink (issue #181) : sous la ligne du clip, en retrait
+     comme le reste de la carte ; le texte complet reste dans l'infobulle. */
+  .ia { padding:0 12px 10px; color:var(--dim); font-size:13px; line-height:1.4; }
+  .ia .inhabituel { display:inline-block; margin-right:6px; padding:0 6px; border-radius:5px;
+                    background:#4a2320; border:1px solid var(--out); color:#ffb3ab; font-size:12px; }
+  .card.inhabituel { border-color:var(--out); }
   .sub { color:var(--dim); font-size:13px; }
   .sub.tiny { font-size:12px; opacity:.65; }
   .act { margin-left:auto; padding:4px 9px; border-radius:6px; font-size:13px; }
@@ -172,7 +178,7 @@
      la ligne (règle générale dialog input) et doublait la hauteur du
      panneau pour rien - il ne tenait alors plus en entier à l'écran sans
      défiler (constaté en réel, 2026-08-27). */
-  #rangeFrom, #rangeTo { width:190px; flex:none; }
+  #rangeFrom, #rangeTo, #iaRecherche { width:190px; flex:none; }
   .presets { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
   .presets button { flex:none; }
   #reglages label, #filtre label { align-items:flex-start; margin-bottom:14px; }

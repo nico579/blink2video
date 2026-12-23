@@ -309,6 +309,12 @@ const I18N = {
     "clips.per.page": "Clips par page", "clips.all": "Tous",
     "clips.page": "Page {page}/{pages} · {total} clips",
     "filtre.showHidden": "Afficher les caméras masquées",
+    "filtre.ia.search": "Description",
+    "filtre.ia.search.placeholder": "personne, voiture, chat…",
+    "filtre.ia.unusual": "Seulement les événements inhabituels",
+    "filtre.ia.actif": "recherche « {texte} »",
+    "filtre.ia.inhabituels": "inhabituels seulement",
+    "clip.ia.unusual": "Inhabituel",
     "reglages.tailleCartes": "Taille des vignettes",
     "reglages.tailleCartes.petites": "Petites", "reglages.tailleCartes.moyennes": "Moyennes",
     "reglages.tailleCartes.grandes": "Grandes", "reglages.tailleCartes.tres_grandes": "Très grandes",
@@ -542,6 +548,12 @@ const I18N = {
     "clips.per.page": "Clips per page", "clips.all": "All",
     "clips.page": "Page {page}/{pages} · {total} clips",
     "filtre.showHidden": "Show hidden cameras",
+    "filtre.ia.search": "Description",
+    "filtre.ia.search.placeholder": "person, car, cat…",
+    "filtre.ia.unusual": "Unusual events only",
+    "filtre.ia.actif": "search “{texte}”",
+    "filtre.ia.inhabituels": "unusual only",
+    "clip.ia.unusual": "Unusual",
     "reglages.tailleCartes": "Thumbnail size",
     "reglages.tailleCartes.petites": "Small", "reglages.tailleCartes.moyennes": "Medium",
     "reglages.tailleCartes.grandes": "Large", "reglages.tailleCartes.tres_grandes": "Extra large",
@@ -826,6 +838,12 @@ const I18N = {
     "clips.all": "Alle",
     "clips.page": "Seite {page}/{pages} · {total} Clips",
     "filtre.showHidden": "Ausgeblendete Kameras zeigen",
+    "filtre.ia.search": "Beschreibung",
+    "filtre.ia.search.placeholder": "Person, Auto, Katze…",
+    "filtre.ia.unusual": "Nur ungewöhnliche Ereignisse",
+    "filtre.ia.actif": "Suche „{texte}“",
+    "filtre.ia.inhabituels": "nur ungewöhnliche",
+    "clip.ia.unusual": "Ungewöhnlich",
     "reglages.tailleCartes": "Größe der Vorschaubilder",
     "reglages.tailleCartes.petites": "Klein",
     "reglages.tailleCartes.moyennes": "Mittel",
@@ -1168,11 +1186,33 @@ function fill(select, values, all) {
 // champ "kind" de chaque entrée décide laquelle des deux vues la montre.
 function visible() {
   const kindAttendu = $("view").value === "direct" ? "direct" : "clip";
+  const recherche = sansAccents($("iaRecherche").value.trim());
+  const inhabituels = $("iaInhabituels").checked;
   return data.clips.filter((c) =>
     c.kind === kindAttendu &&
     (!$("camera").value || c.camera === $("camera").value) &&
     !estMasquee(c.camera) &&
-    ($("showOut").checked || !c.excluded));
+    ($("showOut").checked || !c.excluded) &&
+    (!inhabituels || c.ai?.unusual === true) &&
+    (!recherche || texteIA(c).includes(recherche)));
+}
+
+// Description IA de Blink (issue #181) : la recherche ignore casse et
+// accents : « fahrrader » trouve « Fahrräder », « vehicule » trouve « Véhicule ».
+function sansAccents(texte) {
+  return texte.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function texteIA(c) {
+  if (!c.ai) return "";
+  return sansAccents([c.ai.short, c.ai.full, ...(c.ai.detections || []), c.ai.unusual_description]
+    .filter(Boolean).join(" "));
+}
+
+// La section du filtre n'a d'objet que si Blink a décrit au moins un clip :
+// sans forfait IA, elle n'apparaît jamais.
+function aDesDescriptionsIA() {
+  return data.clips.some((c) => c.ai && (c.ai.short || c.ai.unusual === true));
 }
 
 function duration(seconds) {
@@ -1191,6 +1231,7 @@ function render() {
   // live) sur renderLive().
   const carteClips = kind === "clips" || kind === "direct";
   $("outLabel").hidden = !carteClips;
+  $("iaSection").hidden = !carteClips || !aDesDescriptionsIA();
   // Même périmètre que la caméra : Clips, Clips Directs, Journalières,
   // Hebdomadaires, Mensuelles s'y filtrent toutes, seul Direct (le live)
   // n'en a pas l'usage. La période, elle, vaut pour Clips et Clips Directs
@@ -3251,9 +3292,14 @@ function renderClips() {
   // À côté du résumé du filtre plutôt que dans la liste : un texte qui décrit
   // ce qui est affiché reste avec le reste de ce qui décrit le filtre, pas
   // mélangé aux résultats eux-mêmes qui défilent.
-  $("filtreCompte").textContent = data.filtered
-    ? tf("clips.window", { m: genre.length, total: data.total_known[kindAttendu] })
-    : "";
+  // Une recherche dans les descriptions se rappelle ici aussi : le panneau
+  // fermé, elle expliquerait sinon une liste vide sans rien en dire.
+  const recherche = $("iaRecherche").value.trim();
+  $("filtreCompte").textContent = [
+    data.filtered ? tf("clips.window", { m: genre.length, total: data.total_known[kindAttendu] }) : "",
+    recherche ? tf("filtre.ia.actif", { texte: recherche }) : "",
+    $("iaInhabituels").checked ? t("filtre.ia.inhabituels") : "",
+  ].filter(Boolean).join(" · ");
 
   if (!clips.length) {
     // Distinguer « rien ne correspond au filtre » de « rien n'a jamais été
@@ -3574,7 +3620,12 @@ function card(c) {
   // (serve.py) route chacun vers sa propre racine disque, mêmes routes
   // /media|thumb/<kind>/<identity> pour les deux (2026-09-04, même
   // présentation demandée pour les enregistrements du direct).
-  return `<div class="card ${c.excluded ? "out" : ""}">
+  const inhabituel = c.ai?.unusual === true;
+  const ia = c.ai && (c.ai.short || inhabituel)
+    ? `<div class="ia" title="${h([c.ai.full, inhabituel ? c.ai.unusual_description : ""].filter(Boolean).join("\n"))}">${
+        inhabituel ? `<span class="inhabituel">${h(t("clip.ia.unusual"))}</span>` : ""}${h(c.ai.short || "")}</div>`
+    : "";
+  return `<div class="card ${c.excluded ? "out" : ""} ${inhabituel ? "inhabituel" : ""}">
     <div class="clip-player" tabindex="0" aria-label="${h(ligne)}"
          data-poster="${h(avecJeton(`/thumb/${c.kind}/${encodeURI(c.identity)}`))}"
          data-src="${h(avecJeton(`/media/${c.kind}/${encodeURI(c.identity)}`))}"></div>
@@ -3592,6 +3643,7 @@ function card(c) {
         ${h(t("clip.deleteSource"))}
       </label>`}
     </div>
+    ${ia}
   </div>`;
 }
 
@@ -4022,6 +4074,10 @@ $("refresh").onclick = async () => {
 };
 
 $("showOut").onchange = () => { pageClips = 0; render(); };
+// Effet immédiat, comme « Voir les clips écartés » : la liste se resserre
+// pendant la frappe, sans passer par « Filtrer » (issue #181).
+$("iaRecherche").oninput = () => { pageClips = 0; render(); };
+$("iaInhabituels").onchange = () => { pageClips = 0; render(); };
 $("showHidden").onchange = () => {
   montrerMasquees = $("showHidden").checked;
   pageClips = 0;

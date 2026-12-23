@@ -41,7 +41,7 @@ import _amorcage
 # workflow de release refuse une étiquette qui ne lui correspond pas. Un binaire
 # doit pouvoir dire ce qu'il est, ne serait-ce que pour qu'un rapport de bogue
 # soit exploitable.
-VERSION = "0.31.3"
+VERSION = "0.31.4"
 WINDOWS7_BUILD_MARKER = "windows7-build.txt"
 
 
@@ -1980,9 +1980,14 @@ def toast(titre: str, corps: str, url: str = "") -> None:
     )
 
 
-def notifier_nouveau_media(camera: str, chemin: Path, type_media: str) -> None:
+def notifier_nouveau_media(camera: str, chemin: Path, type_media: str,
+                           ai: "dict | None" = None) -> None:
     """Webhook sortant (issue GitHub #11) : un POST JSON par clip ou photo
     prêt, une fois le fichier réellement écrit, jamais avant.
+
+    ``ai`` porte la description IA de Blink quand le clip cloud en a une
+    (issue #181), sinon ``null`` : la clé est toujours là, pour qu'une règle
+    domotique puisse la tester sans d'abord vérifier qu'elle existe.
 
     Synchrone comme toast() ci-dessus, appelée telle quelle depuis le
     téléchargement (async, mais un clip à la fois, jamais en parallèle) et
@@ -2000,7 +2005,8 @@ def notifier_nouveau_media(camera: str, chemin: Path, type_media: str) -> None:
         return
     try:
         charge = json.dumps(
-            {"camera": camera, "chemin": str(chemin), "type": type_media}).encode("utf-8")
+            {"camera": camera, "chemin": str(chemin), "type": type_media,
+             "ai": ai}).encode("utf-8")
         requete = urllib.request.Request(
             url, data=charge, headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(requete, timeout=10):

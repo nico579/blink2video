@@ -621,6 +621,57 @@ async def taille_media_cloud(blink: Blink, adresse) -> int | None:
                 fermer()
 
 
+# Langue demandée pour les descriptions IA de Blink (issue #181) : sans
+# en-tête, Blink répond en anglais ; avec « de-DE,de;q=0.9 », en allemand
+# (essai de MarkusKress). Même forme pour chaque langue de la page.
+LANGUES_DESCRIPTION_IA = {
+    "fr": "fr-FR,fr;q=0.9",
+    "en": "en-US,en;q=0.9",
+    "de": "de-DE,de;q=0.9",
+}
+
+# Un texte sans fin venu du serveur ne doit pas gonfler le registre ni la page.
+LONGUEUR_MAX_TEXTE_IA = 2000
+
+
+def _texte_ia(valeur) -> str:
+    return valeur.strip()[:LONGUEUR_MAX_TEXTE_IA] if isinstance(valeur, str) else ""
+
+
+def description_ia(clip) -> dict | None:
+    """Ce que l'IA de Blink dit d'un clip cloud, ou None s'il n'en dit rien.
+
+    Lu dans l'entrée v4 brute (``clip.raw``) : ``ai_vd`` porte la description
+    courte et complète, ``cv_detection`` les objets reconnus, et
+    ``unusual_activity`` le signalement d'un événement inhabituel. Sans
+    forfait IA, ces champs manquent ou sont vides ; un clip USB n'a pas
+    d'entrée brute du tout. Chaque champ est vérifié à part : une forme
+    inattendue en écarte un sans faire perdre les autres (issue #181)."""
+    brut = getattr(clip, "raw", None)
+    if not isinstance(brut, dict):
+        return None
+    vd = brut.get("ai_vd") if isinstance(brut.get("ai_vd"), dict) else {}
+    courte = _texte_ia(vd.get("short_description"))
+    complete = _texte_ia(vd.get("full_description"))
+    detections = brut.get("cv_detection")
+    detections = [
+        d.strip() for d in detections if isinstance(d, str) and d.strip()
+    ] if isinstance(detections, list) else []
+    inhabituel = brut.get("unusual_activity")
+    inhabituel = inhabituel if isinstance(inhabituel, dict) else {}
+    drapeau = inhabituel.get("is_unusual")
+    drapeau = drapeau if isinstance(drapeau, bool) else None
+    if not (courte or complete or detections or drapeau is not None):
+        return None
+    return {
+        "short": courte or complete,
+        "full": complete or courte,
+        "detections": detections,
+        "unusual": drapeau,
+        "unusual_description": _texte_ia(inhabituel.get("description")),
+    }
+
+
 class CloudClip:
     """Un clip du cloud, présenté comme ceux du stockage local.
 
@@ -838,13 +889,18 @@ async def read_cloud_manifest_v4(blink: Blink, depuis: dt.datetime) -> list | No
         # blinkpy plus ancien) : le demandant saura qu'il n'a rien vu.
         return None
     url = f"{base}/api/v4/accounts/{compte}/media"
+    # Une copie : l'en-tête de la session blinkpy sert à tous ses autres
+    # appels, il ne doit pas hériter de la langue de celui-ci.
+    entetes = dict(getattr(blink.auth, "header", None) or {})
+    entetes["Accept-Language"] = LANGUES_DESCRIPTION_IA.get(
+        runtime.lire_langue(), LANGUES_DESCRIPTION_IA["en"])
     brutes = []
     cle = None
     cles_vues = set()
     for _ in range(PLAFOND_PAGES_CLOUD_V4):
         page = await requete(
             url=url if cle is None else f"{url}?pagination_key={cle}",
-            headers=blink.auth.header, reqtype="get",
+            headers=entetes, reqtype="get",
         )
         if not isinstance(page, dict):
             return brutes or None

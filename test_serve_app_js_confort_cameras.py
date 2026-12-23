@@ -26,7 +26,7 @@ FONCTIONS = [
     "restaurerCamerasMasquees", "memoriserCamerasMasquees", "estMasquee",
     "restaurerTailleCartes", "appliquerTailleCartes", "comparerNoms",
     "majCaseMasquees", "toutesLesCameras", "camerasConnues", "camerasPourMasquage",
-    "visible", "renderLive", "comparerCamerasDirect",
+    "visible", "sansAccents", "texteIA", "renderLive", "comparerCamerasDirect",
 ]
 
 # Constantes et état du bloc « préférences d'affichage » : recopiés du source,
@@ -54,6 +54,7 @@ globalThis.document = {{ documentElement: {{ style: {{ setProperty: (k, v) => {{
 const elements = {{
   hiddenLabel: {{ hidden: true }}, showHidden: {{ checked: false }},
   showOut: {{ checked: true }}, camera: {{ value: "" }}, view: {{ value: "clips" }},
+  iaRecherche: {{ value: "" }}, iaInhabituels: {{ checked: false }},
   list: {{ innerHTML: "" }}, count: {{ textContent: "" }},
 }};
 function $(id) {{ return elements[id]; }}
