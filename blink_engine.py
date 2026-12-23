@@ -633,6 +633,20 @@ async def _migrer_inventaire_v4(blink: Blink, output: Path, state: dict,
     return en_attente
 
 
+def _completer_descriptions_ia(output: Path, state: dict, couples: list) -> None:
+    """Note la description IA des clips déjà acquis qui n'en avaient pas.
+
+    Blink peut rédiger le texte après avoir publié le clip (issue #181) : le
+    clip est alors téléchargé sans, et c'est l'inventaire suivant qui le
+    rattrape. Une seule écriture du registre, et aucune si rien n'a changé."""
+    modifie = False
+    for entree, clip in couples:
+        if isinstance(entree, dict):
+            modifie |= blink_registre.completer_description_ia(entree, clip)
+    if modifie:
+        blink_registre.save_download_state(output, state)
+
+
 async def _inventorier_cloud(blink: Blink, args, output: Path,
                              state: dict, modules: list) -> _PlanCloud:
     """Construit le plan cloud sans commencer le moindre transfert."""
@@ -701,6 +715,7 @@ async def _inventorier_cloud(blink: Blink, args, output: Path,
     ignores_exclus = len(clips) - len(clips_autorises)
     if args.overwrite:
         inedits, doublons, consommees = clips_autorises, [], set()
+        paires = []
     else:
         inedits, doublons, paires = blink_models.rapprocher_paires(
             connus, clips_autorises, compatibles=meme_evenement,
@@ -708,6 +723,12 @@ async def _inventorier_cloud(blink: Blink, args, output: Path,
         # Chaque entrée associée par le plan l'est une fois pour toutes :
         # la revalidation ne la réattribue pas à un clip voisin.
         consommees = {acquises[indice][0] for indice, _ in paires}
+    if args.command == "download":
+        _completer_descriptions_ia(output, state, [
+            (acquises[i][1], clips_autorises[j]) for i, j in paires
+        ] + [
+            (state["clips"].get(alias[str(c.id)]), c) for c in par_alias
+        ])
     deja = len(doublons) + len(par_alias)
     print(msg("cloud_inventaire_resume", total=len(tous_les_clips), doublons=deja,
               inedits=len(inedits)))
@@ -1008,7 +1029,9 @@ async def _telecharger_cloud(blink: Blink, args, output: Path, state: dict,
                     downloaded += 1
                     resultat = "downloaded"
                     _journaliser_telechargement("cloud", target, output)
-                    runtime.notifier_nouveau_media(clip.name, target, "clip")
+                    runtime.notifier_nouveau_media(
+                        clip.name, target, "clip",
+                        ai=blink_models.description_ia(clip))
                     if _suppression_auto_autorisee(sync, clip):
                         if await clip.delete_video(blink):
                             print(msg("cloud_supprime_auto"))

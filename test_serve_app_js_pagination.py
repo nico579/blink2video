@@ -17,7 +17,7 @@ class HarnaisClips(unittest.TestCase):
             raise unittest.SkipTest("node introuvable")
         source = Path(__file__).with_name("serve_app.js").read_text(encoding="utf-8")
         fragments = []
-        for nom in ("visible", "duration", "restaurerTaillePageClips", "navigationClips", "changerPageClips", "renderClips", "heureAffichee", "card", "load", "appliquerFiltre",
+        for nom in ("visible", "sansAccents", "texteIA", "duration", "restaurerTaillePageClips", "navigationClips", "changerPageClips", "renderClips", "heureAffichee", "card", "load", "appliquerFiltre",
                     "suppressionProposee", "casesPage", "barreSelectionPage", "majSelectionPage", "stagerPage",
                     "stagerExclusion", "stagerSuppression"):
             match = re.search(rf"^(?:async )?function {nom}\(.*?^\}}", source, re.MULTILINE | re.DOTALL)
@@ -42,6 +42,7 @@ const localStorage = {
   setItem(k,v) { if (INDISPONIBLE) throw Error('storage'); stockage[k]=v; }
 };
 const boites = {view:{value:'clips'},camera:{value:''},showOut:{checked:true},
+  iaRecherche:{value:''},iaInhabituels:{checked:false},
   filtre:{close(){}},count:{},filtreCompte:{},list:{innerHTML:'',scrollIntoView(){},
   querySelector(){return null;},querySelectorAll(){return [];},contains(){return true;},
   addEventListener(n,f){this[n]=f;}}};
@@ -351,6 +352,53 @@ globalThis.lireExtra = () => ({maitres, cochees:Object.entries(cartes).filter(([
         for cle in ("selection.page", "selection.page.discard", "selection.page.discard.title",
                     "selection.page.delete", "selection.page.delete.title"):
             self.assertEqual(js.count(f'"{cle}":'), 3, cle)
+
+
+class TestsDescriptionIA(HarnaisClips):
+    """La description IA de Blink sur la carte, la recherche et le filtre des
+    événements inhabituels (issue #181, MarkusKress)."""
+
+    DECRITS = """
+data.clips[0].ai = {short:'Eine Person geht über den Hof.', full:'Eine Person geht über den Hof zum Tor.',
+  detections:['person'], unusual:false, unusual_description:''};
+data.clips[1].ai = {short:'Ein <Fahrrad> fährt vorbei.', full:'Ein <Fahrrad> fährt vorbei.',
+  detections:['bicycle'], unusual:true, unusual_description:'Nachts ungewöhnlich.'};
+data.clips[2].ai = {short:'', full:'', detections:[], unusual:null, unusual_description:''};
+"""
+
+    def test_carte_avec_texte_echappe_et_badge(self):
+        sortie = self.executer(self.DECRITS)
+        html = sortie["html"]
+        self.assertIn('Eine Person geht über den Hof.</div>', html)
+        self.assertIn('title="Eine Person geht über den Hof zum Tor."', html)
+        self.assertIn('Ein &lt;Fahrrad> fährt vorbei.', html)
+        self.assertNotIn('<Fahrrad>', html)
+        self.assertEqual(html.count('class="inhabituel"'), 1)
+        self.assertEqual(html.count('class="ia"'), 2)          # clip-2 n'a rien à montrer
+
+    def test_recherche_sans_casse_ni_accents(self):
+        sortie = self.executer(self.DECRITS + "$('iaRecherche').value='  FAHRT ';")
+        self.assertEqual(self.identities(sortie), ["clip-1"])
+        sortie = self.executer(self.DECRITS + "$('iaRecherche').value='person';")
+        self.assertEqual(self.identities(sortie), ["clip-0"])       # objets reconnus compris
+
+    def test_seulement_les_inhabituels(self):
+        sortie = self.executer(self.DECRITS + "$('iaInhabituels').checked=true;")
+        self.assertEqual(self.identities(sortie), ["clip-1"])
+
+    def test_sans_description_rien_ne_change(self):
+        sortie = self.executer()
+        self.assertNotIn('class="ia"', sortie["html"])
+        self.assertEqual(len(self.identities(sortie)), 50)
+
+    def test_textes_dans_les_trois_langues(self):
+        js = Path(__file__).with_name("serve_app.js").read_text(encoding="utf-8")
+        serve = Path(__file__).with_name("serve.py").read_text(encoding="utf-8")
+        for cle in ("filtre.ia.search", "filtre.ia.search.placeholder", "filtre.ia.unusual",
+                    "filtre.ia.actif", "filtre.ia.inhabituels", "clip.ia.unusual"):
+            self.assertEqual(js.count(f'"{cle}":'), 3, cle)
+        for ident in ('id="iaSection"', 'id="iaRecherche"', 'id="iaInhabituels"'):
+            self.assertIn(ident, serve)
 
 
 class TestsBarrePagination(unittest.TestCase):

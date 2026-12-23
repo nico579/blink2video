@@ -26,6 +26,7 @@ from blink_models import (
     _identifiant_reseau,
     _meme_camera,
     clip_datetime_utc,
+    description_ia,
     msg,
 )
 
@@ -259,6 +260,11 @@ def _ecrire_registre(state_file: Path, state: dict) -> None:
                 entree["purged_at"] = purge
                 if precedente.get("purge_manuelle"):
                     entree["purge_manuelle"] = True
+            # Description IA (issue #181) : une copie antérieure à son arrivée
+            # ne doit pas l'effacer.
+            if precedente.get("ai") and not entree.get("ai"):
+                entree = dict(entree)
+                entree["ai"] = precedente["ai"]
         clips[cle] = entree
     fusionne["clips"] = clips
     fusionne["version"] = max(
@@ -402,6 +408,21 @@ def remember_download(state: dict, sync, hub_name: str, clip, output: Path,
         ensure_ascii=False, separators=(",", ":"),
     )
     entree["correlation_id"] = hashlib.sha256(empreinte.encode("utf-8")).hexdigest()
+    completer_description_ia(entree, clip)
+
+
+def completer_description_ia(entree: dict, clip) -> bool:
+    """Reporte sur l'entrée la description IA que Blink donne du clip.
+
+    Appelée au téléchargement, puis à chaque inventaire cloud pour les clips
+    déjà acquis : le texte peut arriver après le clip lui-même (issue #181).
+    Ce que Blink ne dit plus n'efface rien de ce qui est déjà noté. Rend True
+    quand l'entrée a changé, pour que l'appelant sache s'il doit l'écrire."""
+    nouvelle = description_ia(clip)
+    if nouvelle is None or entree.get("ai") == nouvelle:
+        return False
+    entree["ai"] = nouvelle
+    return True
 
 
 def _chemin_entree(output: Path, entry: dict, *, index=None,

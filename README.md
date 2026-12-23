@@ -453,6 +453,16 @@ small JSON body (`{"camera": "...", "chemin": "...", "type": "clip"}` or
 actually finished downloading or saving, never mid-transfer. Empty URL
 (the default) disables it entirely.
 
+The body also carries an `ai` key. With a Blink plan that includes AI
+analysis, it holds what Blink says about the clip: `short` and `full` (the
+description, in the page's language), `detections` (the recognised objects,
+for example `["person"]`), `unusual` (`true` when Blink considers the event
+unusual) and `unusual_description`. Without such a plan, for a picture or
+for a clip from the USB stick, it is `null`. Blink sometimes writes the
+description after publishing the clip: the notification then goes out with
+`null`, and the description shows up later on the page, under the thumbnail,
+where the Filter panel lets you search it and keep only unusual events.
+
 Best-effort, no retry: a dropped notification, a typo'd URL, or the
 receiving endpoint being briefly down never holds up or fails the download
 it's reporting on. A plain HTTP POST is the target on purpose, since that's

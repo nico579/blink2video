@@ -492,6 +492,17 @@ avec un petit corps JSON (`{"camera": "...", "chemin": "...", "type":
 clip ou une photo a vraiment fini d'être téléchargé ou enregistré, jamais en
 cours de route. URL vide (par défaut) désactive complètement la fonction.
 
+Le corps porte aussi une clé `ai`. Avec un forfait Blink qui inclut
+l'analyse par IA, elle reprend ce que Blink dit du clip : `short` et `full`
+(la description, dans la langue de la page), `detections` (les objets
+reconnus, par exemple `["person"]`), `unusual` (`true` quand Blink juge
+l'événement inhabituel) et `unusual_description`. Sans ce forfait, pour une
+photo ou pour un clip de la clé USB, elle vaut `null`. Il arrive que Blink
+rédige la description après avoir publié le clip : la notification part alors
+avec `null`, et la description apparaît plus tard dans la page, sous la
+vignette, où le panneau Filtre permet de la chercher et de ne garder que les
+événements inhabituels.
+
 Au mieux, sans nouvelle tentative : une notification manquée, une URL mal
 tapée, ou le point d'arrivée momentanément indisponible n'interrompent ni ne
 font échouer le téléchargement qu'elle rapporte. Un simple POST HTTP est le
