@@ -19,6 +19,7 @@ import datetime as dt
 import io
 import unittest
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import blink_models
 
@@ -86,10 +87,27 @@ class InventaireV4(unittest.IsolatedAsyncioTestCase):
         clips, _ = await self._lire(blink)
         self.assertEqual([clip.id for clip in clips], [11])
         self.assertEqual(blink.appels_v1, [])
-        self.assertEqual(
-            blink.requetes[0]["url"],
-            "https://rest-test.invalid/api/v4/accounts/42/media",
-        )
+        self.assertTrue(blink.requetes[0]["url"].startswith(
+            "https://rest-test.invalid/api/v4/accounts/42/media?start_time="))
+
+    async def test_post_avec_start_time_borne_de_la_fenetre(self):
+        """Issue #181 : seul le POST avec ``start_time`` rend ``ai_vd``.
+
+        Le GET sans ``start_time`` listait les mêmes clips, ``cv_detection``
+        compris, mais sans aucun texte : la forme de la requête fait partie
+        du contrat, pas seulement l'adresse."""
+        blink = FauxBlinkV4([{"media": [entree(1)]}])
+        avant = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=3)
+        await self._lire(blink, since_days=3)
+        requete = blink.requetes[0]
+        self.assertEqual(requete["reqtype"], "post")
+        parametres = parse_qs(urlsplit(requete["url"]).query)
+        self.assertEqual(list(parametres), ["start_time"])
+        borne = dt.datetime.strptime(parametres["start_time"][0],
+                                     "%Y-%m-%dT%H:%M:%S%z")
+        self.assertEqual(borne.utcoffset(), dt.timedelta(0))
+        self.assertLess(abs((borne - avant).total_seconds()), 60)
+        self.assertIn("Accept-Language", requete["headers"])
 
     async def test_suit_la_cle_de_pagination(self):
         blink = FauxBlinkV4([
@@ -99,9 +117,22 @@ class InventaireV4(unittest.IsolatedAsyncioTestCase):
         ])
         clips, _ = await self._lire(blink)
         self.assertEqual([clip.id for clip in clips], [1, 2])
-        self.assertNotIn("pagination_key", blink.requetes[0]["url"])
-        self.assertTrue(blink.requetes[1]["url"].endswith("?pagination_key=111"))
-        self.assertTrue(blink.requetes[2]["url"].endswith("?pagination_key=222"))
+        parametres = [parse_qs(urlsplit(r["url"]).query) for r in blink.requetes]
+        self.assertNotIn("pagination_key", parametres[0])
+        self.assertEqual(parametres[1]["pagination_key"], ["111"])
+        self.assertEqual(parametres[2]["pagination_key"], ["222"])
+        # La borne accompagne chaque page, comme chez blinkpy.
+        self.assertEqual(len({p["start_time"][0] for p in parametres}), 1)
+
+    async def test_entree_sans_media_ecartee(self):
+        """blinkpy retire ces entrées de la réponse POST : rien à télécharger."""
+        blink = FauxBlinkV4([{"media": [
+            entree(1), entree(2, media=None), entree(3, media=""), entree(4),
+        ]}])
+        clips, sortie = await self._lire(blink)
+        self.assertEqual([clip.id for clip in clips], [1, 4])
+        self.assertNotIn(
+            blink_models.msg("cloud_entrees_invalides", invalides=2), sortie)
 
     async def test_une_cle_repete_s_arrete(self):
         blink = FauxBlinkV4([

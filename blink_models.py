@@ -18,6 +18,7 @@ import re
 import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 import runtime
 
@@ -856,6 +857,10 @@ async def read_cloud_manifest(blink: Blink, since_days: int | None) -> list:
             continue
         if str(entree.get("type") or "video") != "video":
             continue
+        # Sans URL de média, rien à télécharger : blinkpy écarte aussi ces
+        # entrées de la réponse POST (``_request_clip_page``).
+        if not entree.get("media"):
+            continue
         try:
             clip = CloudClip(entree)
         except (KeyError, TypeError, ValueError):
@@ -894,13 +899,21 @@ async def read_cloud_manifest_v4(blink: Blink, depuis: dt.datetime) -> list | No
     entetes = dict(getattr(blink.auth, "header", None) or {})
     entetes["Accept-Language"] = LANGUES_DESCRIPTION_IA.get(
         runtime.lire_langue(), LANGUES_DESCRIPTION_IA["en"])
+    # Un POST avec ``start_time``, comme ``_request_media_page`` de blinkpy
+    # 0.26.0 : Blink ne joint la description IA (``ai_vd``) et le signalement
+    # ``unusual_activity`` qu'à cette forme. Le GET sans ``start_time`` rendait
+    # les mêmes clips, ``cv_detection`` compris, mais aucun texte (issue #181).
+    debut = depuis.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S%z")
     brutes = []
     cle = None
     cles_vues = set()
     for _ in range(PLAFOND_PAGES_CLOUD_V4):
+        parametres = {"start_time": debut}
+        if cle is not None:
+            parametres["pagination_key"] = cle
         page = await requete(
-            url=url if cle is None else f"{url}?pagination_key={cle}",
-            headers=entetes, reqtype="get",
+            url=f"{url}?{urlencode(parametres)}",
+            headers=entetes, reqtype="post",
         )
         if not isinstance(page, dict):
             return brutes or None
