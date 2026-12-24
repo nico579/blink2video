@@ -58,6 +58,7 @@ try:
         RTCSessionDescription,
     )
     from aiortc.codecs import CODECS
+    from aiortc.exceptions import OperationError
     from aiortc import rtp as _rtp
     from aiortc.mediastreams import MediaStreamError
     from aiortc.sdp import H264Profile, SessionDescription, parse_h264_profile_level_id
@@ -607,12 +608,21 @@ if DISPONIBLE:
         get_capabilities() (aiortc/codecs/__init__.py) lit directement
         cette liste, remplie une fois par init_codecs() avec seulement du
         Baseline. setCodecPreferences() valide son argument contre cette
-        meme liste ("Codec is not in capabilities" sinon)."""
+        meme liste ("Codec is not in capabilities" sinon).
+
+        Le profil demande passe toujours en tete : aiortc retient le premier
+        codec local de meme profil sans regarder le niveau, puis exige
+        l'egalite stricte, niveau compris, avec le codec prefere. Derriere
+        une entree de meme profil et d'un autre niveau (Baseline d'origine
+        d'aiortc, ou autre camera deja vue), il ne restait aucun codec
+        commun (issue #183)."""
+        codecs = CODECS["video"]
         if profil in _PROFILS_ENREGISTRES:
+            codecs.sort(key=lambda codec: codec.parameters.get("profile-level-id") != profil)
             return
         _PROFILS_ENREGISTRES.add(profil)
         pt = 110 + 2 * len(_PROFILS_ENREGISTRES)
-        CODECS["video"] += [
+        codecs[:0] = [
             RTCRtpCodecParameters(
                 mimeType="video/H264", clockRate=90000, payloadType=pt,
                 rtcpFeedback=[
@@ -644,6 +654,7 @@ LIBELLES = {
         "flux_arrete_avant_image": "Le flux Blink s'est arrêté avant la première image.",
         "aucune_image": "La caméra n'a envoyé aucune image. Hors de portée du module, endormie, ou déjà occupée par une autre session.",
         "h264_negocie": "H.264 source {source}, décodeur négocié {reception}, sans réencodage",
+        "h264_incompatible": "Ce navigateur ne sait pas lire en WebRTC le H.264 de cette caméra (profil {source}). Choisissez MSE dans les réglages, ou essayez Chrome ou Edge.",
         "flux_arrete_negociation": "Le flux Blink s'est arrêté pendant la négociation.",
         "echec_demarrage_enregistrement": "échec de démarrage de l'enregistrement disque, {erreur}",
         "filet_declenche": "filet de {secondes}s déclenché, connectionState restait à {etat}",
@@ -658,6 +669,7 @@ LIBELLES = {
         "flux_arrete_avant_image": "The Blink stream stopped before the first picture.",
         "aucune_image": "The camera sent no picture. Out of the module's range, asleep, or already busy with another session.",
         "h264_negocie": "H.264 source {source}, negotiated decoder {reception}, no re-encoding",
+        "h264_incompatible": "This browser cannot play this camera's H.264 over WebRTC (profile {source}). Select MSE in settings, or try Chrome or Edge.",
         "flux_arrete_negociation": "The Blink stream stopped during negotiation.",
         "echec_demarrage_enregistrement": "could not start the disk recording, {erreur}",
         "filet_declenche": "{secondes}s safety net triggered, connectionState was still {etat}",
@@ -672,6 +684,7 @@ LIBELLES = {
         "flux_arrete_avant_image": "Der Blink-Stream endete vor dem ersten Bild.",
         "aucune_image": "Die Kamera hat kein Bild gesendet. Außer Reichweite des Moduls, im Ruhezustand oder bereits mit einer anderen Sitzung beschäftigt.",
         "h264_negocie": "H.264-Quelle {source}, ausgehandelter Decoder {reception}, ohne Neukodierung",
+        "h264_incompatible": "Dieser Browser kann das H.264 dieser Kamera nicht über WebRTC abspielen (Profil {source}). Wähle MSE in den Einstellungen oder versuche Chrome oder Edge.",
         "flux_arrete_negociation": "Der Blink-Stream endete während der Aushandlung.",
         "echec_demarrage_enregistrement": "Die Aufnahme auf die Festplatte konnte nicht gestartet werden, {erreur}",
         "filet_declenche": "Sicherheitsnetz nach {secondes} s ausgelöst, connectionState war noch {etat}",
@@ -850,9 +863,15 @@ async def negocier(
         # observe en reel (cf. BACKLOG.md) : aucun connectionstatechange
         # n'arrive jamais si la negociation elle-meme ne se termine jamais.
         async def _echanger_sdp():
-            await pc.setRemoteDescription(
-                RTCSessionDescription(sdp=offer_sdp, type=offer_type)
-            )
+            try:
+                await pc.setRemoteDescription(
+                    RTCSessionDescription(sdp=offer_sdp, type=offer_type)
+                )
+            except OperationError as error:
+                # Levée par aiortc faute de codec commun, avec un texte qui
+                # ne dit rien à l'utilisateur (issue #183).
+                journal(f"{type(error).__name__}: {error}")
+                raise RuntimeError(msg("h264_incompatible", source=profil or "?")) from error
             answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
 
