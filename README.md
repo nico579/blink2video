@@ -135,7 +135,9 @@ unpack it. ffmpeg travels inside the bundle; nothing is installed system-wide.
 
 The archives embed WebRTC, the default live view protocol. On macOS the WebRTC
 libraries need macOS 14 or later: on macOS 12 and 13 blink2video starts
-normally and the live view falls back to MSE.
+normally and the live view falls back to MSE. The same happens, with a note on
+the picture, when the browser cannot play the camera's H.264 over WebRTC: Firefox
+with a Mini 2, for example. Edge or Chrome keep the faster WebRTC.
 
 Windows 7 SP1 x64 has a [separate legacy build](WINDOWS7.en.md), published
 alongside every [release](https://github.com/nico579/blink2video/releases/latest).

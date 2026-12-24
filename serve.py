@@ -3608,6 +3608,9 @@ class Handler(serveweb.Handler):
             message = msg("tentative_annulee") if isinstance(error, concurrent.futures.CancelledError) else (
                 str(error) if isinstance(error, RuntimeError) else f"{type(error).__name__}: {error}"
             )
+            reponse = {"error": message}
+            if isinstance(error, blink_webrtc.H264Incompatible):
+                reponse["incompatible"] = True
             _memoriser_erreur_direct(name, message, 503)
             journal(msg("echec_webrtc", message=message))
             try:
@@ -3615,7 +3618,7 @@ class Handler(serveweb.Handler):
             except Exception as error:
                 journal(f"nettoyage encore en cours, {type(error).__name__}: {error}")
             try:
-                self.send_json({"error": message}, 503)
+                self.send_json(reponse, 503)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
             return

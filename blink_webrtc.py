@@ -692,6 +692,11 @@ LIBELLES = {
 }
 
 
+class H264Incompatible(RuntimeError):
+    """Le navigateur n'annonce pas le profil H.264 de la caméra : réessayer
+    n'y changera rien, la page passe en MSE (issue #183)."""
+
+
 def msg(cle: str, **valeurs) -> str:
     return runtime.traduire(LIBELLES, cle, **valeurs)
 
@@ -871,7 +876,7 @@ async def negocier(
                 # Levée par aiortc faute de codec commun, avec un texte qui
                 # ne dit rien à l'utilisateur (issue #183).
                 journal(f"{type(error).__name__}: {error}")
-                raise RuntimeError(msg("h264_incompatible", source=profil or "?")) from error
+                raise H264Incompatible(msg("h264_incompatible", source=profil or "?")) from error
             answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
 

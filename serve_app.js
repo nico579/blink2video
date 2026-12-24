@@ -273,7 +273,7 @@ const I18N = {
     "camera.noclips": "aucun clip récupéré", "camera.clipssource": "clips : {v}",
     "camera.none": "—",
     "watch.live": "Voir en direct", "watch.retry": "Réessayer", "watch.stop": "Arrêter",
-    "watch.noh264": "Ce navigateur ne propose pas H.264 pour WebRTC. Vérifiez OpenH264 dans Firefox, ou choisissez MSE dans les réglages.",
+    "watch.repliMse": "MSE : ce navigateur ne lit pas cette caméra en WebRTC",
     "watch.waking": "Réveil de la caméra…", "watch.waking.seconds": "Réveil de la caméra… {s} s",
     "watch.waking.slow": "Réveil de la caméra… {s} s (une caméra sur batterie est plus lente)",
     "watch.reconnecting": "Reconnexion…",
@@ -512,7 +512,7 @@ const I18N = {
     "camera.noclips": "no clip retrieved", "camera.clipssource": "clips: {v}",
     "camera.none": "—",
     "watch.live": "View live", "watch.retry": "Retry", "watch.stop": "Stop",
-    "watch.noh264": "This browser does not offer H.264 for WebRTC. Check OpenH264 in Firefox, or select MSE in settings.",
+    "watch.repliMse": "MSE: this browser cannot play this camera over WebRTC",
     "watch.waking": "Waking the camera…", "watch.waking.seconds": "Waking the camera… {s} s",
     "watch.waking.slow": "Waking the camera… {s} s (a battery camera is slower)",
     "watch.reconnecting": "Reconnecting…",
@@ -791,7 +791,7 @@ const I18N = {
     "watch.live": "Live ansehen",
     "watch.retry": "Erneut versuchen",
     "watch.stop": "Stopp",
-    "watch.noh264": "Dieser Browser bietet kein H.264 für WebRTC. Aktiviere OpenH264 in Firefox oder wähle MSE in den Einstellungen.",
+    "watch.repliMse": "MSE: Dieser Browser kann diese Kamera nicht über WebRTC abspielen",
     "watch.waking": "Kamera wird aufgeweckt…",
     "watch.waking.seconds": "Kamera wird aufgeweckt… {s} s",
     "watch.waking.slow": "Kamera wird aufgeweckt… {s} s (eine Batteriekamera ist langsamer)",
@@ -2234,11 +2234,14 @@ async function connecterMse(name, video, signalGlobal, texteAttente, t0, reveilI
 // --- WebRTC : relais sans réencodage (blink_webrtc.py côté serveur) ---
 // Réglage de la page web depuis le 2026-09-03 (BACKLOG.md) : actif seulement
 // si system.webrtc est vrai (réglage "live_protocol" = "webrtc", et aiortc
-// installé côté serveur). Pas de repli automatique vers MSE si la
-// négociation échoue (retiré le 2026-09-03, sur demande explicite de
-// l'utilisateur) : le choix du protocole appartient au réglage, pas à une
-// substitution silencieuse - sinon le réglage devient trompeur, on croit
-// avoir WebRTC alors qu'on a parfois MSE sans le savoir. Boucle de reprise
+// installé côté serveur). Pas de repli automatique vers MSE sur un échec
+// ordinaire (retiré le 2026-09-03, sur demande explicite de l'utilisateur) :
+// le choix du protocole appartient au réglage, pas à une substitution
+// silencieuse - sinon le réglage devient trompeur, on croit avoir WebRTC
+// alors qu'on a parfois MSE sans le savoir. Seule exception, l'incompatibilité
+// définitive : Firefox n'annonce que H.264 Baseline, les Mini 2 envoient du
+// High (issue #183). Réessayer n'y changerait rien, le direct passe alors en
+// MSE et l'image le dit (WEBRTC_INCOMPATIBLES). Boucle de reprise
 // pour la négociation initiale (watchWebRTC()/tenterWebRTC() ci-dessous),
 // symétrique à celle de connecterMse() : un essai unique laissait "ça
 // bloque" à l'utilisateur des qu'une camera sur batterie mettait plus que
@@ -2251,6 +2254,9 @@ async function connecterMse(name, video, signalGlobal, texteAttente, t0, reveilI
 const WEBRTC_PC = {};
 const WEBRTC_ABORT = {};
 const WEBRTC_SESSION = {};
+// Caméras que ce navigateur ne sait pas lire en WebRTC, jusqu'au rechargement
+// de la page : le direct suivant s'ouvre en MSE sans réveil inutile.
+const WEBRTC_INCOMPATIBLES = new Set();
 const LIVE_PENDING = {};
 const LIVE_AUTO_STOP_TIMER = {};
 const WEBRTC_MAX_ECHECS = 5;
@@ -2321,7 +2327,7 @@ async function watchLive(name) {
     if (controller.signal.aborted || LIVE_PENDING[name] !== controller) return;
     // Ces fonctions installent leur contrôleur avant leur première attente :
     // la grille reste protégée quand LIVE_PENDING est retiré dans le finally.
-    return system && system.webrtc
+    return system && system.webrtc && !WEBRTC_INCOMPATIBLES.has(name)
       ? watchWebRTC(name, controller, t0) : watchMse(name);
   } catch (error) {
     if (budgetEcoule && LIVE_PENDING[name] === controller) failWatch(name, t("watch.noimage"));
@@ -2381,6 +2387,7 @@ async function watchWebRTC(name, controller = new AbortController(), t0 = perfor
   let echecs = 0;
   let essais = 0;
   let derniereErreur = null;
+  let repliMse = false;
   try {
     while (echecs < WEBRTC_MAX_ECHECS
            && (directContinu(name) || performance.now() - t0 < WEBRTC_BUDGET_TOTAL_MS)) {
@@ -2403,7 +2410,14 @@ async function watchWebRTC(name, controller = new AbortController(), t0 = perfor
           break;
         }
         derniereErreur = error;
-        if (error.webrtcIncompatible || (error.webrtcLecture && !directContinu(name))) break;
+        if (error.webrtcIncompatible) {
+          WEBRTC_INCOMPATIBLES.add(name);
+          // Le module sert encore la tentative refusée : MSE attend sa libération.
+          await attendreModuleLibre(controller.signal).catch(() => {});
+          repliMse = !controller.signal.aborted;
+          break;
+        }
+        if (error.webrtcLecture && !directContinu(name)) break;
         // Un autre onglet ou un téléchargement peut occuper le module.
         // Seul le budget global borne ce cas, sans épuiser les essais caméra.
         if (error.webrtcLecture) echecs = 0;
@@ -2426,6 +2440,10 @@ async function watchWebRTC(name, controller = new AbortController(), t0 = perfor
   }
   if (controller.signal.aborted && !budgetEcoule) return;
   if (hint) hint.remove();
+  if (repliMse) {
+    if (box.isConnected) return watchMse(name);
+    return;
+  }
   if (lecture && (!derniereErreur || budgetEcoule)) {
     if (box.isConnected) box.innerHTML = repos(name, t("watch.live"));
   } else {
@@ -2434,10 +2452,18 @@ async function watchWebRTC(name, controller = new AbortController(), t0 = perfor
   }
 }
 
+function erreurWebrtcIncompatible(message = t("watch.repliMse")) {
+  const error = new Error(message);
+  error.webrtcIncompatible = true;
+  return error;
+}
+
 // Garder la tentative jusqu'à la fin du flux permet un nettoyage identique
 // après erreur ICE, absence d'image, annulation pendant l'offre ou lecture.
 async function tenterWebRTC(name, video, signal, essai, surLecture = () => {}) {
   if (signal.aborted) throw erreurAnnulationMse();
+  // Absente de certains navigateurs (r3dfox).
+  if (typeof RTCPeerConnection === "undefined") throw erreurWebrtcIncompatible();
   const sessionId = nouvelIdentifiantDirect();
   const controller = new AbortController();
   // Navigateur et serveur sur le même réseau local (c'est tout l'usage de
@@ -2533,9 +2559,7 @@ async function tenterWebRTC(name, video, signal, essai, surLecture = () => {}) {
     // Vérifier l'offre réelle avant de réveiller la caméra. La présence
     // de RTCPeerConnection seule ne garantit pas le décodeur H.264.
     if (!/^a=rtpmap:\d+ H264\/90000\s*$/im.test(offre.sdp || "")) {
-      const error = new Error(t("watch.noh264"));
-      error.webrtcIncompatible = true;
-      throw error;
+      throw erreurWebrtcIncompatible();
     }
     await operationOuAbandon(() => pc.setLocalDescription(offre), controller.signal);
     const reponse = await operationOuAbandon(() => fetch(`/live-webrtc/${encodeURIComponent(name)}`, {
@@ -2547,6 +2571,7 @@ async function tenterWebRTC(name, video, signal, essai, surLecture = () => {}) {
       signal: controller.signal,
     }), controller.signal);
     const info = await operationOuAbandon(() => lireJSON(reponse), controller.signal);
+    if (info.incompatible) throw erreurWebrtcIncompatible(info.error);
     if (!reponse.ok) {
       const error = new Error(info.error || `HTTP ${reponse.status}`);
       error.status = reponse.status;
@@ -2597,7 +2622,9 @@ async function watchMse(name) {
              data-action="stop-live" data-name="${h(name)}">${h(t("watch.stop"))}</button>
      ${recordBtn(name)}
      ${audioBtn(name)}
-     ${expandBtn(name)}`;
+     ${expandBtn(name)}
+     ${system && system.webrtc && WEBRTC_INCOMPATIBLES.has(name)
+    ? `<p class="repliMse" data-i18n="watch.repliMse">${h(t("watch.repliMse"))}</p>` : ""}`;
   const video = box.querySelector("video");
   preparerAudioVideo(video);
   const t0 = performance.now();
