@@ -145,6 +145,8 @@ function expandBtn() {{ return ""; }}
 function failWatch() {{}}
 function stopWatch() {{}}
 function attendreOuAbandon() {{ return Promise.resolve(); }}
+const system = {{ webrtc: true }};
+const WEBRTC_INCOMPATIBLES = new Set(["Jardin"]);
 const MSE_ABORT = {{}};
 const MSE_SESSION = {{}};
 const MSE_MAX_ECHECS_A_VIDE = 1;
@@ -164,6 +166,7 @@ async function connecterMse(name, video, signal, texte, t0, reveilInitial, sessi
 
 watchMse("Jardin").then(() => {{
   process.stdout.write(JSON.stringify({{
+    mentionRepli: boxes["live-Jardin"].innerHTML.includes("watch.repliMse"),
     sessionIdVuParConnecterMse,
     sessionIdPoseAvantAppel,
     sessionIdApresRetour: MSE_SESSION["Jardin"] || null,
@@ -188,6 +191,8 @@ watchMse("Jardin").then(() => {{
         # T pendant l'appel à connecterMse() (vérifié ci-dessus par
         # "coherent") doit porter le sessionId.
         self.assertIsNone(donnees["sessionIdApresRetour"])
+        # Réglage WebRTC, direct en MSE : l'image doit le dire (issue #183).
+        self.assertTrue(donnees["mentionRepli"])
 
 
 if __name__ == "__main__":
