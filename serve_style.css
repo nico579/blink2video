@@ -125,6 +125,11 @@
      on la remonte au-dessus et on la rend transparente aux événements. */
   .live .hint.overlay { position:absolute; bottom:56px; left:0; right:0;
                          pointer-events:none; }
+  /* Direct ouvert en MSE malgré le réglage WebRTC : le dire sur l'image,
+     sous les boutons du haut. */
+  .live .repliMse { position:absolute; top:48px; left:10px; right:10px;
+                    margin:0; color:#ddd; font-size:11px; line-height:1.3;
+                    text-shadow:0 0 3px #000, 0 0 3px #000; pointer-events:none; }
   /* Ronde des directs : toute la fenêtre, au-dessus de l'en-tête collant,
      plein écran ou non (l'iPhone ne l'accorde pas à un simple bloc). */
   #ronde { position:fixed; inset:0; z-index:100; background:#000;

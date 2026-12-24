@@ -221,6 +221,21 @@ class TestsSessionsDirect(unittest.TestCase):
         api.request_command_done.assert_awaited_once()
         self.attendre_fin()
 
+    def test_profil_illisible_est_signale_comme_definitif(self):
+        for erreur, attendu in (
+            (serve.blink_webrtc.H264Incompatible("profil 640028"), True),
+            (RuntimeError("aucune image"), None),
+        ):
+            with self.subTest(erreur=type(erreur).__name__):
+                async def echec(_url, _sdp, _type, on_close, _erreur=erreur, **_kwargs):
+                    await on_close()
+                    raise _erreur
+                serve.blink_webrtc.negocier.side_effect = echec
+                corps, statut = self.ouvrir().send_json.call_args.args
+                self.assertEqual(statut, 503)
+                self.assertEqual(corps.get("incompatible"), attendu)
+                self.attendre_fin()
+
     def test_annulation_pendant_le_reveil_ne_depend_pas_du_verrou_blink(self):
         commence = threading.Event()
 

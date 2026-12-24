@@ -150,7 +150,10 @@ système.
 
 Les archives embarquent WebRTC, le protocole par défaut du direct. Sous macOS,
 ses bibliothèques exigent macOS 14 ou plus : sous macOS 12 et 13, blink2video
-démarre normalement et le direct retombe sur MSE.
+démarre normalement et le direct retombe sur MSE. Il en va de même, avec une
+mention sur l'image, quand le navigateur ne sait pas lire en WebRTC le H.264 de la
+caméra : Firefox avec une Mini 2, par exemple. Edge et Chrome gardent WebRTC,
+plus rapide.
 
 Windows 7 SP1 x64 dispose d'une [édition legacy séparée](WINDOWS7.md), publiée
 aux côtés de chaque [release](https://github.com/nico579/blink2video/releases/latest).

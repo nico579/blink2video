@@ -103,7 +103,7 @@ class TestsNiveauxH264(unittest.IsolatedAsyncioTestCase):
         self.assertIn("profile-level-id=42c028", await self.negocier("baseline", "4.0"))
 
     async def test_navigateur_sans_high_message_explicite(self):
-        with self.assertRaises(RuntimeError) as erreur:
+        with self.assertRaises(blink_webrtc.H264Incompatible) as erreur:
             await self.negocier("high", "4.0", "42001f")
         self.assertIn("640028", str(erreur.exception))
         self.assertIn("MSE", str(erreur.exception))

@@ -64,6 +64,8 @@ const cameraSurBatterie = () => false;
 const recordBtn = () => '';
 const expandBtn = () => '';
 const signalerDirect = () => {};
+const directsMse = [];
+const watchMse = async name => { directsMse.push(name); };
 const failWatch = (name, message) => failures.push({name, message});
 const repos = () => 'repos';
 const lireJSON = r => r.json();
@@ -90,7 +92,7 @@ function fetch(url, options = {}) {
     return Promise.resolve({ok: true});
   }
   if (url === '/api/attente-module') {
-    if (scenario === 'race' || scenario === 'pending_stop') {
+    if (scenario === 'race' || scenario === 'pending_stop' || scenario === 'high_refuse_arret') {
       return new Promise(resolve => pending.push(resolve));
     }
     return Promise.resolve({json: async () => ({libre: true})});
@@ -98,6 +100,12 @@ function fetch(url, options = {}) {
   const offer = JSON.parse(options.body);
   offers.push(offer);
   if (scenario === 'fetch_timeout' || scenario === 'abort_offer') return new Promise(() => {});
+  if (scenario.startsWith('high_refuse')) {
+    return Promise.resolve({ok: false, status: 503, json: async () => ({error: 'profil 640028', incompatible: true})});
+  }
+  if (scenario === 'echec_ordinaire') {
+    return Promise.resolve({ok: false, status: 503, json: async () => ({error: 'panne'})});
+  }
   if (scenario === 'retry_then_ended' && offers.length === 1) {
     return Promise.resolve({ok: false, status: 503, json: async () => ({error: 'first attempt failed'})});
   }
@@ -215,10 +223,34 @@ class RTCPeerConnection extends EventTarget {
     assert.equal(offers.length, 0);
     assert.equal(peers.length, 1);
     assert.equal(peers[0].closed, 1);
-    assert.equal(failures.length, 1);
-    assert.equal(failures[0].message, 'watch.noh264');
+    assert.equal(failures.length, 0);
+    assert.deepEqual(directsMse, ['Cam']);
+    assert.ok(WEBRTC_INCOMPATIBLES.has('Cam'));
     assert.equal(Object.keys(WEBRTC_ABORT).length, 0);
     assert.equal(Object.keys(WEBRTC_PC).length, 0);
+  } else if (scenario === 'high_refuse') {
+    await watchWebRTC('Cam');
+    assert.equal(offers.length, 1, 'une incompatibilité ne se réessaie pas');
+    assert.deepEqual(stops, [offers[0].session_id]);
+    assert.deepEqual(directsMse, ['Cam']);
+    assert.equal(failures.length, 0);
+    assert.equal(Object.keys(WEBRTC_ABORT).length, 0);
+    // Le direct suivant s'ouvre en MSE sans repasser par WebRTC.
+    await watchLive('Cam');
+    assert.equal(offers.length, 1);
+    assert.deepEqual(directsMse, ['Cam', 'Cam']);
+  } else if (scenario === 'high_refuse_arret') {
+    const run = watchWebRTC('Cam');
+    while (!pending.length) await pauses(1);
+    stopWatch('Cam');
+    await run;
+    assert.deepEqual(directsMse, []);
+    assert.equal(failures.length, 0);
+  } else if (scenario === 'echec_ordinaire') {
+    await watchWebRTC('Cam');
+    assert.equal(offers.length, WEBRTC_MAX_ECHECS);
+    assert.deepEqual(directsMse, []);
+    assert.equal(failures.length, 1);
   } else if (scenario === 'busy_retry') {
     await watchWebRTC('Cam');
     assert.ok(offers.length > WEBRTC_MAX_ECHECS);
@@ -309,6 +341,15 @@ class RTCPeerConnection extends EventTarget {
 
     def test_absence_h264_ne_reveille_pas_la_camera_et_ne_reessaie_pas(self):
         self.scenario("no_h264")
+
+    def test_profil_refuse_passe_en_mse_sans_reessayer(self):
+        self.scenario("high_refuse")
+
+    def test_arret_pendant_le_passage_en_mse_est_respecte(self):
+        self.scenario("high_refuse_arret")
+
+    def test_echec_ordinaire_ne_passe_jamais_en_mse(self):
+        self.scenario("echec_ordinaire")
 
     def test_statut_busy_est_conserve(self):
         self.scenario("busy")

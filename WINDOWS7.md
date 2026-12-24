@@ -100,7 +100,8 @@ après chaque arrêt. Ces validations fonctionnelles ne constituent pas un
 benchmark comparatif ; le réveil de Terrasse1 a notamment allongé son démarrage.
 
 **Pas de mode WebRTC réencodé ni de conversion automatique vers Baseline.**
-En cas d'incompatibilité, sélectionner explicitement **MSE** dans les réglages.
+Si le navigateur ne sait pas lire en WebRTC le H.264 de la caméra, le direct
+passe en **MSE** et le signale sur l'image, sans changer le réglage.
 Une vidéo qui fonctionne en MSE ne garantit pas les mêmes profils en WebRTC :
 les deux chemins de décodage du navigateur sont distincts. Si aucune image
 n'apparaît, arrêter le direct avant de changer de mode ou de navigateur.
@@ -160,8 +161,8 @@ Sur cette même VM, Firefox ESR 115 avec OpenH264 2.6 ne propose que Baseline
 en WebRTC : **conserver MSE avec Firefox**, même si le diagnostic natif High
 réussit. Une extension ou un pack de codecs système ne remplace pas les
 profils annoncés par sa pile WebRTC. Sans aucun H.264 dans l'offre,
-l'interface refuse le démarrage avant de réveiller la caméra et indique
-de vérifier OpenH264 ou de sélectionner MSE. MSE reste accessible dans les
+l'interface passe en MSE avant de réveiller la caméra ; s'il ne manque que
+le profil High, elle y passe après une première tentative. MSE reste accessible dans les
 réglages, y compris avec Supermium.
 
 Le diagnostic `--webrtc` ne contacte aucune caméra, ne lit aucun jeton Blink
