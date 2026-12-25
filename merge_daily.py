@@ -671,6 +671,23 @@ def raison_refus_mp4(path: Path) -> str:
         return msg("motif_diagnostic_impossible", erreur=type(erreur).__name__)
 
 
+def refus_du_contenu(path: Path, raison: str) -> bool:
+    """Vrai si ``raison`` (voir raison_refus_mp4) condamne le fichier lui-même.
+
+    Une sonde absente, qui ne démarre pas ou dépasse son délai n'a rien dit du
+    fichier. Une page d'erreur servie à la place du clip (pas de ``ftyp`` en
+    tête) non plus : le prochain essai peut recevoir le vrai média."""
+    if (raison in (msg("motif_aucun"), msg("motif_outil_absent"))
+            or not raison.startswith((msg("motif_structure_mp4"), "outil="))
+            or " lancement=" in raison or raison.endswith(" sortie=illisible")):
+        return False
+    try:
+        with path.open("rb") as fichier:
+            return fichier.read(8)[4:] == b"ftyp"
+    except OSError:
+        return False
+
+
 def load_json(path: Path, default: dict) -> dict:
     """Lit un objet JSON, ou ``default`` s'il est absent, corrompu ou d'un
     autre type que dict.
