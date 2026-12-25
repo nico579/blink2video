@@ -756,7 +756,7 @@ def _relancer_tout(installe: Path, compositions: list) -> None:
     import autostart
     unite = autostart.relancer_service()
     if unite:
-        print(msg("relance", commande=f"systemctl --user start {unite}"), flush=True)
+        print(msg("relance", commande=f"systemctl --user restart {unite}"), flush=True)
         return
     for verbes in compositions:
         _relancer(installe, verbes)

@@ -7,7 +7,7 @@ sortir le processus principal, systemd tuait tout le cgroup avec lui, avant
 toute relance.
 
 Désormais la seconde étape se relance hors de l'unité (systemd-run --user
---scope), puis relance le service par « systemctl --user start ». Ces tests
+--scope), puis relance le service par « systemctl --user restart ». Ces tests
 simulent /proc/self/cgroup et les commandes : ils tournent sur tous les OS,
 la preuve sur un vrai systemd restant l'expérience sur runner Ubuntu."""
 from __future__ import annotations
@@ -122,7 +122,7 @@ class TestsRelancerService(unittest.TestCase):
     def test_relance_l_unite_quittee(self):
         unite, lancer = self._relancer(dict(ENV, **{autostart.UNITE_ENV: UNITE}))
         self.assertEqual(unite, UNITE)
-        self.assertEqual(lancer.call_args[0][0], ["systemctl", "--user", "start", UNITE])
+        self.assertEqual(lancer.call_args[0][0], ["systemctl", "--user", "restart", UNITE])
 
     def test_sans_unite_quittee_rien_a_relancer(self):
         unite, lancer = self._relancer(dict(ENV))

@@ -1303,7 +1303,29 @@ def marquer_configuration_initiale() -> None:
         pass
 
 
-def identite_processus(pid: int) -> str | None:
+# En tête des identités POSIX au format actuel. Sans l'un d'eux, l'identité
+# vient d'une version antérieure à la 0.31.7 : la sortie brute de `ps`.
+_IDENTITE_LINUX = "linux:"
+_IDENTITE_PS = "utc:"
+
+
+def _identite_linux(pid: int, proc: Path = Path("/proc")) -> str | None:
+    """Instant de départ en battements depuis le démarrage de la machine
+    (champ 22 de /proc/<pid>/stat), et numéro de ce démarrage. Ni l'horloge
+    murale, ni la langue, ni le fuseau n'y entrent (issue #187)."""
+    try:
+        etat = (proc / str(pid) / "stat").read_bytes()
+        # Le champ 2, le nom entre parenthèses, peut contenir des espaces et
+        # des parenthèses : compter à partir de la dernière.
+        depart = etat[etat.rindex(b")") + 1:].split()[19].decode("ascii")
+        demarrage = (proc / "sys/kernel/random/boot_id").read_text(
+            encoding="ascii").strip()
+    except (OSError, ValueError, IndexError):
+        return None
+    return f"{_IDENTITE_LINUX}{demarrage}:{depart}"
+
+
+def identite_processus(pid: int, reference: str | None = None) -> str | None:
     """Identité stable d'un processus vivant : sa vraie date de démarrage
     aupres de l'OS, jamais réattribuée contrairement au pid seul.
 
@@ -1315,7 +1337,12 @@ def identite_processus(pid: int) -> str | None:
     ne jamais voler le verrou d'un processus réellement vivant) : le verrou
     restait bloqué indéfiniment, tenu par un fantôme. Comparer cette
     identité à l'ouverture puis à chaque relecture distingue « même
-    processus, toujours vivant » de « pid recyclé par quelqu'un d'autre »."""
+    processus, toujours vivant » de « pid recyclé par quelqu'un d'autre ».
+
+    `reference` est l'identité enregistrée à laquelle comparer : le résultat
+    est rendu dans son format. Une mise à jour lit les fiches et les verrous
+    de la version qu'elle remplace ; comparés dans le nouveau format, tous ses
+    processus vivants passeraient pour morts."""
     if pid <= 0:
         return None
     if os.name == "nt":
@@ -1356,11 +1383,22 @@ def identite_processus(pid: int) -> str | None:
                 kernel32.CloseHandle(handle)
         except OSError:
             return None
+    ancienne = reference is not None and not str(reference).startswith(
+        (_IDENTITE_LINUX, _IDENTITE_PS))
+    # Sous Linux, `ps` recalcule lstart depuis l'heure murale : une horloge
+    # réglée après le démarrage décalait l'identité de tous les processus
+    # vivants, et « stop » ne trouvait plus rien à arrêter (issue #187).
+    if (not ancienne and sys.platform.startswith("linux")
+            and Path("/proc/self/stat").exists()):
+        return _identite_linux(pid)
+    # Ailleurs (macOS), l'heure de départ est fixe, mais son écriture suit la
+    # langue et le fuseau de l'appelant : les imposer.
+    options = {} if ancienne else {"env": dict(os.environ, LC_ALL="C", TZ="UTC")}
     try:
         resultat = lancer(["ps", "-o", "lstart=", "-p", str(pid)],
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, errors="replace",
-                          check=False)
+                          check=False, **options)
     except OSError:
         # `ps` absent (constate en reel : l'image python:3.12-slim ne
         # l'installe pas par defaut, contrairement a une distribution
@@ -1370,7 +1408,9 @@ def identite_processus(pid: int) -> str | None:
         # contre un pid recycle mais fonctionnel.
         return None
     valeur = (resultat.stdout or "").strip()
-    return valeur or None
+    if not valeur:
+        return None
+    return valeur if ancienne else _IDENTITE_PS + valeur
 
 
 def processus_vivant(pid: int) -> bool:
@@ -1518,7 +1558,7 @@ def processus_correspond(pid: int, marqueurs: list | None = None,
         # par l'OS est l'identité. Aucun PowerShell/WMI, donc même comportement
         # sur Windows 7 d'origine et sur Windows actuel. Si l'OS refuse de
         # répondre, ne jamais tuer au jugé : False est le choix sûr.
-        actuelle = identite_processus(pid)
+        actuelle = identite_processus(pid, identite)
         return actuelle is not None and actuelle == identite
     ligne = ligne_de_commande(pid)
     return any(m in ligne for m in (marqueurs or _empreintes_attendues()))
@@ -1625,7 +1665,7 @@ def inscrire_instance(entrees: list, enfants=None) -> Path:
             pid = int(autre or 0)
             attendue = identites_lues.get(str(pid))
             if attendue is not None:
-                actuelle = identite_processus(pid)
+                actuelle = identite_processus(pid, attendue)
                 if actuelle is None and processus_vivant(pid):
                     return
                 if actuelle == attendue:
@@ -1685,7 +1725,7 @@ def lire_instances(journal=None) -> list:
             if attendue is None:
                 # Ancienne fiche : repli temporaire sur la ligne de commande.
                 return processus_correspond(pid)
-            actuelle = identite_processus(pid)
+            actuelle = identite_processus(pid, attendue)
             if actuelle is None:
                 # Distinguer « mort » de « vivant mais impossible à interroger ».
                 # Dans le second cas, conserver la fiche : la supprimer ferait
@@ -2228,7 +2268,7 @@ def verrou(nom: str, owner: str, stale_after: int = 600, attente: int = 0,
             continue
         pid_verrou = int(presente.get("pid") or 0)
         identite_enregistree = presente.get("identite")
-        identite_actuelle = identite_processus(pid_verrou)
+        identite_actuelle = identite_processus(pid_verrou, identite_enregistree)
         # Vivant ET la même identité : un pid recyclé par un autre processus
         # après la mort du vrai propriétaire ne doit pas passer pour lui
         # (AUDIT-2026-08-13, 28.82/28.84). Une marque sans "identite" vient

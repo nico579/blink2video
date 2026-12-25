@@ -551,7 +551,7 @@ def _arreter_instances() -> int:
                 # Fiche de l'ancienne version : repli temporaire sur la ligne
                 # de commande (compatible PowerShell 2 dans runtime.py).
                 return runtime.processus_correspond(pid, marqueurs)
-            actuelle = runtime.identite_processus(pid)
+            actuelle = runtime.identite_processus(pid, attendue)
             # Identité enregistrée mais PID illisible : un processus de notre
             # compte reste toujours lisible, donc c'est un pid recyclé par un
             # service protégé (accès refusé). Constaté le 29/09/2026 : la fiche
