@@ -14,6 +14,12 @@ savoir ce qui reste. Dernier nettoyage : 2026-10-07 (décisions du jour : Electr
   (`amorcage.LIBELLES`, copié tel quel dans `_amorcage.py`). Tous retombent sur l'anglais en attendant.
   À faire lors de la passe de fin sur le commun, en version corrective, puis recopier `_amorcage.py`.
 
+- **`systemctl restart` dans l'assistant de mise à jour du commun (suite de l'issue #187).**
+  `start_version` (`maj_install.py`, nico579-commons 0.7.1) relance l'unité par `start`, sans effet si
+  elle est restée active, puis la croit repartie parce qu'elle répond encore. blink2video 0.31.7 corrige
+  la cause (l'identité des processus) et son propre chemin de relance. À faire lors de la passe de fin
+  sur le commun, en version corrective.
+
 - **Test hebdomadaire des fournisseurs de lidar2map : il reste la clé de fi-maanmittauslaitos.**
   Le workflow « Smoke providers » (lundi) était rouge chaque semaine depuis le 2026-08-17, sans alerte.
   Réparé le 2026-10-07 (lidar2map 1.60.2) : de-sh (le serveur n'envoie pas son certificat intermédiaire,
