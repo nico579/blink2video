@@ -156,6 +156,10 @@ Monitoring, clip downloading and video assembly then start at their own pace,
 and clips appear as they come in. This first-run flow is not repeated when the
 videos folder is changed.
 
+Blink may then email you that a new device, an "iPhone 15 Pro", has signed in: that
+is blink2video, whose Blink library presents itself as the Blink app on that phone.
+If the email doesn't match a sign-in you made yourself, change your Blink password.
+
 If the tab didn't open, or you closed it, `blink2video open` brings it back.
 
 A tray icon also appears when `start` runs (Windows/macOS; Linux depends on
