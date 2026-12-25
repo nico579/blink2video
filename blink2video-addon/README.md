@@ -24,6 +24,10 @@ sidebar. On the very first run the settings panel appears (time zone, clips
 folder), then the Blink sign-in page: address, password, and the code Blink
 sends. Only a session token is stored, never the password.
 
+Blink may then email you that a new device, an "iPhone 15 Pro", has signed in: that
+is blink2video, whose Blink library presents itself as the Blink app on that phone.
+If the email doesn't match a sign-in you made yourself, change your Blink password.
+
 ## Options
 
 | Option | Default | Meaning |
