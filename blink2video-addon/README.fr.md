@@ -27,6 +27,11 @@ des réglages s'ouvre (fuseau horaire, dossier des clips), puis la page de
 connexion Blink : adresse, mot de passe, et le code envoyé par Blink. Seul un
 jeton de session est conservé, jamais le mot de passe.
 
+Blink peut alors vous signaler par e-mail la connexion d'un nouvel appareil, un
+« iPhone 15 Pro » : c'est blink2video, dont la bibliothèque se présente à Blink
+comme son application sur ce téléphone. Si l'e-mail ne correspond à aucune connexion
+de votre part, changez votre mot de passe Blink.
+
 ## Options
 
 | Option | Défaut | Rôle |

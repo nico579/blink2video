@@ -174,6 +174,11 @@ La surveillance, le rapatriement des clips et l'assemblage démarrent alors,
 chacun à son rythme, et les clips apparaissent au fur et à mesure. Ce parcours
 n'est pas répété lorsque le dossier des vidéos est changé.
 
+Blink peut alors vous signaler par e-mail la connexion d'un nouvel appareil, un
+« iPhone 15 Pro » : c'est blink2video, dont la bibliothèque se présente à Blink
+comme son application sur ce téléphone. Si l'e-mail ne correspond à aucune connexion
+de votre part, changez votre mot de passe Blink.
+
 Si l'onglet ne s'est pas ouvert, ou que vous l'avez fermé, `blink2video open`
 le rouvre.
 
