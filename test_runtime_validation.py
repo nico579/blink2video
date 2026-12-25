@@ -106,6 +106,7 @@ class ProcessusSansPsTests(unittest.TestCase):
 
     def test_identite_processus_sans_ps_degrade_sans_planter(self) -> None:
         with mock.patch.object(runtime.os, "name", "posix"), \
+             mock.patch.object(runtime.sys, "platform", "darwin"), \
              mock.patch.object(runtime, "lancer", side_effect=FileNotFoundError(2, "No such file or directory", "ps")):
             self.assertIsNone(runtime.identite_processus(os.getpid()))
 

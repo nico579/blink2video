@@ -506,17 +506,21 @@ def relancer_service(environ=None) -> str:
     """Relance par systemd l'unité quittée par sortir_du_service() : start
     reprend ainsi sous la garde de son service, plutôt que détaché dans le
     scope transitoire, et la prochaine ouverture de session trouve l'unité
-    dans l'état attendu. Rend le nom de l'unité si systemctl l'a acceptée,
+    dans l'état attendu. « restart » et non « start » : si l'arrêt n'a pas vu
+    l'ancienne version, l'unité est encore active et « start » ne ferait rien
+    (issue #187). Sur une unité arrêtée, les deux se valent. Rend le nom de l'unité si systemctl l'a acceptée,
     "" sinon : l'appelant relance alors comme avant."""
     env = dict(os.environ if environ is None else environ)
     unite = env.pop(UNITE_ENV, "")
     if not unite:
         return ""
     try:
-        resultat = runtime.lancer(["systemctl", "--user", "start", unite],
+        resultat = runtime.lancer(["systemctl", "--user", "restart", unite],
                                   check=False, env=env_systemctl(env),
                                   stdin=subprocess.DEVNULL, capture_output=True,
-                                  timeout=60)
+                                  # Au-delà des 90 s que systemd laisse à l'arrêt :
+                                  # renoncer avant lancerait un second blink2video.
+                                  timeout=120)
     except (OSError, subprocess.SubprocessError):
         return ""
     return unite if resultat.returncode == 0 else ""
