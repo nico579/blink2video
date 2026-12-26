@@ -131,9 +131,24 @@ const mediaSources = [];
 const sourceBuffers = [];
 const urlsRevoquees = [];
 
+// Comme un vrai navigateur : une image ne paraît que si la lecture se trouve
+// dans ce qui a été reçu. Sans cette règle, le direct avec le son passait ici
+// tous les tests et ne montrait jamais rien en vrai (#191).
 class FausseVideo extends CibleEvenements {
-  constructor() { super(); this.src = ""; this.playCount = 0; }
+  constructor() { super(); this.src = ""; this.playCount = 0; this.position = 0; this.recu = null; }
   play() { this.playCount += 1; return Promise.resolve(); }
+  get buffered() {
+    const recu = this.recu;
+    return { length: recu ? 1 : 0, start: () => recu[0], end: () => recu[1] };
+  }
+  get currentTime() { return this.position; }
+  set currentTime(valeur) { this.position = valeur; this.montrer(); }
+  recevoir(debut, fin) { this.recu = [debut, fin]; this.montrer(); }
+  montrer() {
+    if (this.recu && this.position >= this.recu[0] && this.position < this.recu[1]) {
+      this.emettre("loadeddata");
+    }
+  }
 }
 
 class FauxSourceBuffer extends CibleEvenements {
@@ -149,7 +164,11 @@ class FauxSourceBuffer extends CibleEvenements {
     if (scenario === "pending_update") return;
     setTimeout(() => {
       this.updating = false;
-      if (scenario === "decoded" || scenario === "decoded_audio") video.emettre("loadeddata");
+      // « sequence » ramène le flux à 0 ; « segments » garde les instants de la
+      // caméra, dont la première image arrive plus tard.
+      if (scenario === "decoded" || scenario === "decoded_audio") {
+        video.recevoir(...(this.mode === "segments" ? [2.064, 4.064] : [0, 2]));
+      }
       this.emettre("updateend");
     }, 0);
   }
@@ -315,6 +334,7 @@ function stopWatch(name) {
     mime: mediaSources[0]?.mime,
     mode: sourceBuffers[0]?.mode,
     audio: video.blinkAudioDisponible,
+    position: video.currentTime,
   }));
 })().catch((error) => {
   console.error(error && error.stack || error);
@@ -360,6 +380,16 @@ function stopWatch(name) {
         silent = self._executer("decoded")
         self.assertFalse(silent["audio"])
         self.assertEqual(silent["mode"], "sequence")
+
+    def test_avec_le_son_la_lecture_rejoint_la_premiere_image(self):
+        # Issue #191 : le tampon commençait à 2 s, la lecture restait à 0.
+        audio = self._executer("decoded_audio")
+        self.assertIsNone(audio["errorMessage"])
+        self.assertTrue(audio["hintRemoved"])
+        self.assertGreater(audio["position"], 2.064)
+        self.assertLess(audio["position"], 2.5)
+        # Sans le son, le flux part de 0 : rien à déplacer.
+        self.assertEqual(self._executer("decoded")["position"], 0)
 
     def test_segment_initial_sans_image_decodee_reste_un_echec(self):
         resultat = self._executer("init_only")

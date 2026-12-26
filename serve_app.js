@@ -2172,6 +2172,14 @@ async function connecterMse(name, video, signalGlobal, texteAttente, t0, reveilI
       if (!morceau.value || morceau.value.byteLength === 0) continue;
       await ajouterSegmentMse(sourceBuffer, morceau.value, signal);
       if (!lecture) {
+        // Avec le son, le tampon garde les instants de la caméra (mode
+        // « segments ») : il commence à 1,5 ou 2 s, et la lecture, restée à 0,
+        // attendait des images qui ne viendraient jamais (#191). Le dixième de
+        // seconde couvre Firefox, qui peut arrondir currentTime d'autant.
+        const recu = video.buffered;
+        if (recu.length && video.currentTime < recu.start(0)) {
+          video.currentTime = recu.start(0) + 0.1;
+        }
         // Le premier morceau est souvent seulement ftyp+moov. play() aide
         // l'autoplay, mais seul loadeddata/playing ci-dessus prouve qu'une
         // vraie image a été décodée.
