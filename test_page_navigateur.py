@@ -18,6 +18,7 @@ Playwright, le test est sauté ; la CI l'installe (job « navigateur »).
 """
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -31,6 +32,8 @@ try:
     from playwright.sync_api import Error as ErreurPlaywright, expect, sync_playwright
 except ImportError:
     sync_playwright = None
+
+import blink_audio
 
 RACINE = Path(__file__).resolve().parent
 
@@ -190,6 +193,64 @@ class PageBlink2video(unittest.TestCase):
         self.page.keyboard.press("Escape")
         expect(self.page.locator("#ronde")).to_be_hidden()
         expect(self.page.locator("#list .live")).to_have_count(3)
+
+    def test_le_direct_avec_le_son_montre_une_image(self):
+        # Issue #191 : la lecture attendait à 0 des images qui commençaient
+        # plus loin, et le réveil de la caméra ne finissait jamais.
+        self.verifier_direct(son=True)
+
+    def test_le_direct_sans_le_son_montre_une_image(self):
+        self.verifier_direct(son=False)
+
+    def verifier_direct(self, son):
+        # Le flux est celui de ffmpeg, avec les options du vrai direct ; seules
+        # la caméra et la réponse du serveur sont simulées.
+        ffmpeg = shutil.which("ffmpeg")
+        if ffmpeg is None:
+            self.skipTest("ffmpeg absent")
+        if not self.page.evaluate(
+                "() => MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.640028, mp4a.40.2\"')"):
+            self.skipTest("ce navigateur ne lit pas H.264 et AAC")
+        flux = flux_direct(ffmpeg, son)
+        systeme = {"webrtc": False, "camera_audio_enabled": son, "passages": {}, "systems": [
+            {"name": "Dehors", "key": "dehors", "armed": True, "cameras": [
+                {"name": "jardin", "key": "k-jardin", "armed": True}]}]}
+        entetes = {"X-Codec": "avc1.640028, mp4a.40.2" if son else "avc1.640028",
+                   "X-Audio": "1" if son else "0"}
+        self.page.route("**/api/system", lambda route: route.fulfill(json=systeme))
+        self.page.route("**/camthumb/**", lambda route: route.fulfill(
+            status=200, content_type="image/gif", body=GIF_1X1))
+        self.page.route("**/live-mse/**", lambda route: route.fulfill(
+            status=200, content_type="video/mp4", headers=entetes, body=flux))
+        self.page.reload()
+        self.page.locator("#view").select_option("live")
+        self.page.locator('#live-k-jardin [data-action="watch-live"]').click()
+        # « Réveil de la caméra… » ne disparaît qu'à la première image.
+        expect(self.page.locator("#live-k-jardin video")).to_have_count(1)
+        expect(self.page.locator("#live-k-jardin .hint")).to_have_count(0, timeout=15000)
+        self.assertGreaterEqual(self.page.evaluate(
+            "() => document.querySelector('#live-k-jardin video').readyState"), 2)
+
+
+def flux_direct(ffmpeg, son):
+    """Le direct tel que serve.send_live_mse l'envoie. -copyts garde les instants
+    du MPEG-TS, qui ne partent pas de 0 : en vrai, c'est -fflags nobuffer qui
+    écarte les premières secondes, lues pendant l'analyse du flux."""
+    with tempfile.TemporaryDirectory() as dossier:
+        camera = str(Path(dossier) / "camera.ts")
+        reglages = {"camera_audio_enabled": son}
+        for commande in (
+                ["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=10:duration=4",
+                 "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=16000:duration=4",
+                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "10", "-preset", "ultrafast",
+                 "-c:a", "aac", "-ac", "1", "-f", "mpegts", camera],
+                ["-copyts", "-i", camera, "-map", "0:v:0", "-c:v", "copy",
+                 *blink_audio.stream_options(reglages), "-f", "mp4",
+                 "-movflags", blink_audio.fragment_flags(reglages), "-"]):
+            resultat = subprocess.run([ffmpeg, "-loglevel", "error", *commande],
+                                      stdin=subprocess.DEVNULL, capture_output=True,
+                                      timeout=60, check=True)
+        return resultat.stdout
 
 
 GIF_1X1 = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00"
