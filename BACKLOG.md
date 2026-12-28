@@ -130,15 +130,10 @@ savoir ce qui reste. Dernier nettoyage : 2026-10-07 (décisions du jour : Electr
   Si l'un se présente, B05 et B07 sont les plus plausibles en usage réel. Rien ne se corrige sans
   demande de Nico (audit veut dire rapport).
 
-- **Issue #55 (Björn) : « USB storage only detects clips from one camera ».** Cause trouvée et
-  corrigée en 0.15.7 : le Sync Module écrit les noms de caméra en ASCII (le ü est supprimé) et
-  blinkpy les cherchait avec ü. La règle réelle pour les autres accents n'est pas confirmée ;
-  attendre le retour de Björn avant de fermer.
-
-- **Issue #40 (Markus) : le nombre d'images par ligne change d'une vue à l'autre à taille de
-  fenêtre égale.** Markus pense que cela dépend de la largeur de la ligne d'informations du haut. À
-  vérifier : si cela se confirme, c'est un défaut de mise en page, pas un choix. Tri, taille et
-  masquage sont en 0.16.0.
+- **Sonnette sans Sync Module (Dan, TruncatedPi).** Il y travaille dans sa branche `doorbell-feature`
+  (événements réseau et historique v2 des médias) ; le son, sa première partie, est en 0.27.0.
+  Attendre sa pull request. Demandé avant fusion : un sondage de 30 s ou plus, et le fichier
+  d'événements dans le dossier d'état. L'invitation (issue #104) est fermée depuis le 2026-12-28.
 
 - **Vignettes : une borne sur la file d'attente de serve.** Le reste de l'entrée, faite en 0.18.0 :
   `send_thumb()` laisse chaque requête en attente occuper un fil du serveur. Le test à froid de Joël
