@@ -5827,6 +5827,7 @@ def main() -> int:
         collect(Handler.paths, Handler.timezone, Handler.ffmpeg)
     except (RuntimeError, ZoneInfoNotFoundError) as error:
         print(msg("erreur_generique", erreur=error))
+        runtime.journal_demarrage(msg("erreur_generique", erreur=error))
         return 1
 
     # 127.0.0.1 et pas 0.0.0.0 par défaut : le tableau de bord n'a aucune
@@ -5874,6 +5875,8 @@ def main() -> int:
     except OSError as error:
         print(msg("echec_ecoute_port", port=args.port, erreur=error))
         print(msg("autre_instance_deja"))
+        runtime.journal_demarrage(
+            msg("echec_ecoute_port", port=args.port, erreur=error))
         return 1
     url = f"http://127.0.0.1:{args.port}/"
     print(msg("interface_disponible", url=url))

@@ -47,6 +47,8 @@ class TestsSupervision(unittest.TestCase):
             blink_cli.runtime, "effacer_arret_demande",
         ), mock.patch.object(
             tray, "disponible", return_value=False,
+        ), mock.patch.object(
+            blink_cli.runtime, "journal_demarrage",
         ), mock.patch.object(blink_cli.time, "sleep"):
             code = blink_cli.executer([
                 ["serve"],

@@ -41,7 +41,7 @@ import _amorcage
 # workflow de release refuse une étiquette qui ne lui correspond pas. Un binaire
 # doit pouvoir dire ce qu'il est, ne serait-ce que pour qu'un rapport de bogue
 # soit exploitable.
-VERSION = "0.31.10"
+VERSION = "0.31.11"
 WINDOWS7_BUILD_MARKER = "windows7-build.txt"
 
 
@@ -1082,6 +1082,17 @@ def ajouter_ligne(nom_fichier: str, ligne: str) -> None:
             fichier.write(ligne + "\n")
     except OSError:
         pass
+
+
+def journal_demarrage(texte: str) -> None:
+    """Trace horodatée d'un démarrage ou d'une interface qui échoue.
+
+    L'exécutable Windows n'a pas de console : ses print() se perdent, et un
+    double-clic sans effet restait sans la moindre explication."""
+    import datetime as dt
+
+    moment = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ajouter_ligne("demarrage.log", f"{moment}  {texte.strip()}")
 
 
 def lire_dossier_stockage() -> str:
