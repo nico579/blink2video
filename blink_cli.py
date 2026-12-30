@@ -215,6 +215,13 @@ LIBELLES = {
         "lance": "Lancé : {commande}",
         "etape_verbe": "Étape : {commande}",
         "arrete_verbe_code": "Arrêté : {verbe} (code {code})",
+        "relance_interface": "L'interface s'est arrêtée (code {code}), relance dans {delai} s.",
+        "interface_retombe":
+            "L'interface ne tient pas. La raison est dans {journal}.",
+        "interface_muette":
+            "blink2video tourne déjà, mais son interface {adresse} ne répond pas.\n\n"
+            "Choisissez Redémarrer dans le menu de son icône, près de l'horloge, "
+            "ou redémarrez l'ordinateur.\n\nDétails : {journal}",
         "arrete_verbe_normal": "Arrêté : {verbe} (fin normale)",
         "interruption_clavier": "\nArrêt.",
         "option_avant_verbe":
@@ -310,6 +317,13 @@ LIBELLES = {
         "lance": "Started: {commande}",
         "etape_verbe": "Step: {commande}",
         "arrete_verbe_code": "Stopped: {verbe} (code {code})",
+        "relance_interface": "The interface stopped (code {code}), relaunching in {delai} s.",
+        "interface_retombe":
+            "The interface keeps stopping. The reason is in {journal}.",
+        "interface_muette":
+            "blink2video is already running, but its interface {adresse} does not respond.\n\n"
+            "Choose Restart in the menu of its icon, near the clock, "
+            "or restart the computer.\n\nDetails: {journal}",
         "arrete_verbe_normal": "Stopped: {verbe} (normal exit)",
         "interruption_clavier": "\nStopping.",
         "option_avant_verbe":
@@ -387,6 +401,13 @@ LIBELLES = {
         "lance": "Gestartet: {commande}",
         "etape_verbe": "Schritt: {commande}",
         "arrete_verbe_code": "Beendet: {verbe} (Code {code})",
+        "relance_interface": "Die Oberfläche wurde beendet (Code {code}), Neustart in {delai} s.",
+        "interface_retombe":
+            "Die Oberfläche wird immer wieder beendet. Der Grund steht in {journal}.",
+        "interface_muette":
+            "blink2video läuft bereits, aber die Oberfläche {adresse} antwortet nicht.\n\n"
+            "Wählen Sie Neu starten im Menü des Symbols neben der Uhr, "
+            "oder starten Sie den Computer neu.\n\nDetails: {journal}",
         "arrete_verbe_normal": "Beendet: {verbe} (normales Ende)",
         "interruption_clavier": "\nWird beendet.",
         "option_avant_verbe": "„{option}“ steht vor dem ersten Befehl: Optionen folgen dem Befehl, für den sie gelten.",
@@ -475,7 +496,19 @@ def deleguer(verbe: str, arguments: list) -> int:
 
     module = importlib.import_module(DELEGUES[verbe])
     sys.argv = [f"{DELEGUES[verbe]}.py", *arguments]
-    return int(module.main() or 0)
+    if verbe != "serve":
+        return int(module.main() or 0)
+    try:
+        return int(module.main() or 0)
+    except Exception:
+        # Sans console, la trace se perdait, et le bundle Windows restait
+        # suspendu à une fenêtre d'erreur : le superviseur ne voyait pas
+        # l'interface tomber, donc ne la relançait pas.
+        import traceback
+        trace = traceback.format_exc()
+        print(trace)
+        runtime.journal_demarrage(trace)
+        return 1
 
 
 def ouvrir(arguments: list = ()) -> int:
@@ -763,6 +796,58 @@ def _port_ouvert(port: int) -> bool:
     with socket.socket() as prise:
         prise.settimeout(1)
         return prise.connect_ex(("127.0.0.1", port)) == 0
+
+
+# Un second « start » peut arriver pendant que le premier démarre encore, ou
+# entre deux relances de l'interface : lui laisser le temps d'ouvrir son port.
+ATTENTE_INTERFACE_S = 30
+
+# Délais avant de relancer une interface tombée, le dernier valant pour toutes
+# les suivantes. Repartent de zéro quand elle a tenu RELANCE_STABLE_S.
+RELANCES_INTERFACE_S = (5, 30, 120, 300)
+RELANCE_STABLE_S = 600
+
+
+def _attendre_interface(port: int) -> bool:
+    limite = time.monotonic() + ATTENTE_INTERFACE_S
+    while not _port_ouvert(port):
+        if time.monotonic() >= limite:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def _signaler_interface_muette(port: int) -> None:
+    """Dit pourquoi un double-clic n'ouvre rien, là où il se perdait.
+
+    La fenêtre ne sert que sans console, sous Windows : ailleurs, le terminal
+    a déjà tout affiché. Ce processus n'a plus rien d'autre à faire, il peut
+    donc attendre le clic."""
+    import os
+
+    texte = msg("interface_muette", adresse=f"http://127.0.0.1:{port}/",
+                journal=runtime.app_dir() / "demarrage.log")
+    runtime.journal_demarrage(texte.splitlines()[0])
+    if (sys.platform != "win32" or runtime.console_disponible()
+            or os.environ.get("BLINK_NO_BROWSER") == "1"):
+        return
+    import ctypes
+    avertissement, premier_plan = 0x30, 0x10000
+    ctypes.windll.user32.MessageBoxW(
+        None, texte, "blink2video", avertissement | premier_plan)
+
+
+def _notifier_interface_retombe() -> None:
+    import os
+
+    texte = msg("interface_retombe", journal=runtime.app_dir() / "demarrage.log")
+    if os.environ.get("BLINK_NO_BROWSER") == "1":
+        print(texte)
+        return
+    try:
+        runtime.toast("blink2video", texte)
+    except Exception:
+        pass  # Une notification ratée ne doit pas arrêter la surveillance.
 
 
 MARQUEUR_RACCOURCI = ".blink_raccourci_cree"
@@ -1078,7 +1163,11 @@ def executer(groupes: list) -> int:
         except runtime.BusyError:
             print(msg("demarrage_deja_en_cours"))
             port = port_demande or runtime.lire_reglages()["port"]
-            return ouvrir(["--port", str(port)])
+            joignable = _attendre_interface(port)
+            code = ouvrir(["--port", str(port)])
+            if not joignable and code:
+                _signaler_interface_muette(port)
+            return code
 
     if len(groupes) == 1 and groupes[0][0] == "open":
         return ouvrir(groupes[0][1:])
@@ -1129,6 +1218,15 @@ def executer(groupes: list) -> int:
     persistant = [g for g in groupes if _groupe_persistant(g)]
     ponctuels = [g for g in groupes if g not in persistant]
 
+    def lancer_persistant(verbe: str, arguments: list):
+        return runtime.demarrer(
+            runtime.self_command(verbe, *arguments), cwd=str(runtime.app_dir()),
+            creationflags=runtime.flags_enfant(),
+            # Sa propre session hors Windows : « stop » peut alors tuer son
+            # groupe, ffmpeg compris, sans emporter le terminal qui a lancé
+            # l'ensemble.
+            start_new_session=(sys.platform != "win32"))
+
     lances = []
     try:
         # Section courte seulement : publier la fiche et ses enfants comme un
@@ -1138,13 +1236,7 @@ def executer(groupes: list) -> int:
             runtime.inscrire_instance(groupes)
             try:
                 for verbe, *arguments in persistant:
-                    lances.append((verbe, runtime.demarrer(
-                        runtime.self_command(verbe, *arguments), cwd=str(runtime.app_dir()),
-                        creationflags=runtime.flags_enfant(),
-                        # Sa propre session hors Windows : « stop » peut alors tuer son
-                        # groupe, ffmpeg compris, sans emporter le terminal qui a lancé
-                        # l'ensemble.
-                        start_new_session=(sys.platform != "win32"))))
+                    lances.append((verbe, lancer_persistant(verbe, arguments)))
                     print(msg("lance", commande=f"{verbe} {' '.join(arguments)}".rstrip()))
             except Exception:
                 # Un verbe de la composition a échoué à démarrer (ex. OSError) :
@@ -1170,20 +1262,72 @@ def executer(groupes: list) -> int:
     # Surveillés ensemble plutôt qu'attendus l'un après l'autre : un verbe qui
     # meurt à la première seconde doit se voir tout de suite, et non à la fin
     # d'une boucle qui tournera des jours. Les autres continuent, l'interface
-    # qui tombe n'étant pas une raison d'arrêter la surveillance.
-    pire = 0
+    # qui tombe n'étant pas une raison d'arrêter la surveillance. Elle est
+    # relancée : tant que les autres vivaient, le verrou « start » restait pris,
+    # et chaque nouveau double-clic sortait sans rien ouvrir.
+    codes = {}
     annonces = set()
+    relances = {}  # rang -> {"essais", "echeance", "depuis"}
+    arret_engage = threading.Event()
+    # Entre la relance (fil de surveillance) et l'arrêt (menu de l'icône) :
+    # l'arrêt ne doit jamais manquer un processus né pendant qu'il regardait.
+    verrou_lances = threading.Lock()
+
+    def prevoir_relance(rang: int, code: int) -> None:
+        if arret_engage.is_set() or runtime.arret_demande():
+            return
+        etat = relances.setdefault(rang, {"essais": 0, "depuis": None})
+        if (etat["depuis"] is not None
+                and time.monotonic() - etat["depuis"] >= RELANCE_STABLE_S):
+            etat["essais"] = 0
+        delai = RELANCES_INTERFACE_S[min(etat["essais"], len(RELANCES_INTERFACE_S) - 1)]
+        etat["essais"] += 1
+        etat["echeance"] = time.monotonic() + delai
+        texte = msg("relance_interface", code=code, delai=delai)
+        print(texte)
+        runtime.journal_demarrage(texte)
+        if etat["essais"] == 3:
+            _notifier_interface_retombe()
+
+    def relancer_interface() -> None:
+        for rang, etat in relances.items():
+            echeance = etat.get("echeance")
+            if echeance is None or time.monotonic() < echeance:
+                continue
+            verbe, *arguments = persistant[rang]
+            try:
+                with verrou_lances, runtime.verrou_controle("launch"):
+                    if arret_engage.is_set() or runtime.arret_demande():
+                        etat["echeance"] = None
+                        continue
+                    processus = lancer_persistant(verbe, arguments)
+                    lances[rang] = (verbe, processus)
+                    etat["echeance"], etat["depuis"] = None, time.monotonic()
+                    codes.pop(rang, None)
+                    annonces.discard(rang)
+                    # La fiche doit nommer le nouveau processus, sans quoi
+                    # « stop » ne le trouverait pas.
+                    runtime.inscrire_instance(groupes, [p.pid for _, p in lances])
+            except runtime.BusyError:
+                continue  # Arrêt ou lancement en cours : au prochain tour.
+            except OSError as erreur:
+                runtime.journal_demarrage(str(erreur))
+                if etat["echeance"] is not None:
+                    etat["echeance"] = time.monotonic() + RELANCES_INTERFACE_S[-1]
+                continue
+            print(msg("lance", commande=f"{verbe} {' '.join(arguments)}".rstrip()))
 
     def relever_arrets() -> None:
-        nonlocal pire
         for rang, (verbe, processus) in enumerate(lances):
             code = processus.poll()
             if code is None or rang in annonces:
                 continue
             annonces.add(rang)
-            pire = max(pire, abs(code))
+            codes[rang] = abs(code)
             print(msg("arrete_verbe_code", verbe=verbe, code=code) if code
                   else msg("arrete_verbe_normal", verbe=verbe))
+            if verbe == "serve" and code:
+                prevoir_relance(rang, code)
 
     def surveiller(sur_fin=None) -> None:
         # Purge des fiches d'instances mortes sans passage par « stop » (kill
@@ -1199,6 +1343,7 @@ def executer(groupes: list) -> int:
         prochain_menage = time.monotonic() + MENAGE_INSTANCES_SECONDES
         while any(processus.poll() is None for _, processus in lances):
             relever_arrets()
+            relancer_interface()
             if time.monotonic() >= prochain_menage:
                 runtime.lire_instances(journal=print)
                 prochain_menage = time.monotonic() + MENAGE_INSTANCES_SECONDES
@@ -1250,6 +1395,8 @@ def executer(groupes: list) -> int:
         # (poll() déjà non-None ne refait rien) : l'appeler deux fois (ici et
         # depuis le finally) ne coûte qu'un aller-retour inutile si la
         # première a déjà tout nettoyé.
+        with verrou_lances:
+            arret_engage.set()
         runtime.demander_arret()
         limite = time.monotonic() + 15
         while time.monotonic() < limite and any(p.poll() is None for _, p in lances):
@@ -1316,7 +1463,7 @@ def executer(groupes: list) -> int:
         # commun, que d'autres processus blink2video liraient.
         if lances:
             nettoyer_lances()
-    return max(pire, pire_ponctuel)
+    return max([*codes.values(), pire_ponctuel])
 
 
 def route(argv: list) -> int:

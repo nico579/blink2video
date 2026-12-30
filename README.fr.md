@@ -645,6 +645,8 @@ récupérés reviendraient comme neufs.
   `HKCU\SOFTWARE\Classes\AppUserModelId\blink2video` : sans elle, le système
   jette les notifications sans rien dire. Supprimer cette clé annule la
   déclaration.
+- Si l'interface web s'arrête d'elle-même, blink2video la relance. La raison est
+  écrite dans `demarrage.log`, dans le dossier de données.
 - Rien ne tourne pendant que l'ordinateur est éteint : une caméra qui tombe la
   nuit est signalée à l'ouverture de session suivante.
 - Blink refuse certains points d'entrée de son API selon la version de client

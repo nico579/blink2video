@@ -591,6 +591,8 @@ downloaded would come back as new.
   notification identity on first use, in
   `HKCU\SOFTWARE\Classes\AppUserModelId\blink2video`: without it, the system
   drops notifications silently. Deleting that key undoes the declaration.
+- If the web interface stops by itself, blink2video relaunches it. The reason is
+  written to `demarrage.log` in the data folder.
 - Nothing runs while the computer is off: a camera failing at night is reported
   at the next logon.
 - Blink refuses some API endpoints depending on the client version announced,

@@ -1084,6 +1084,17 @@ def ajouter_ligne(nom_fichier: str, ligne: str) -> None:
         pass
 
 
+def journal_demarrage(texte: str) -> None:
+    """Trace horodatée d'un démarrage ou d'une interface qui échoue.
+
+    L'exécutable Windows n'a pas de console : ses print() se perdent, et un
+    double-clic sans effet restait sans la moindre explication."""
+    import datetime as dt
+
+    moment = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    ajouter_ligne("demarrage.log", f"{moment}  {texte.strip()}")
+
+
 def lire_dossier_stockage() -> str:
     """Dossier des sorties tel qu'affiché dans le panneau de réglages : la
     valeur effective, y compris quand c'est celle par défaut."""
