@@ -5,16 +5,16 @@
 **Gérez vos caméras Blink depuis un ordinateur, et gardez ce qu'elles filment.**
 
 Blink est pensé pour le téléphone : un clip à la fois, aucune archive, pas
-d'équivalent sur ordinateur. Les enregistrements vivent sur la clé USB d'un
-Sync Module 2 ou la carte microSD d'un Sync Module XR, effacés à mesure que le
-support se remplit, ou dans le cloud de l'abonnement, qui les garde quelques
-semaines.
+d'équivalent sur ordinateur. Les enregistrements vivent soit dans le stockage
+local du module (clé USB d'un Sync Module 2, carte microSD d'un Sync Module XR),
+qui n'accepte plus de nouveaux clips une fois plein, soit dans le cloud de
+l'abonnement, qui les garde quelques semaines.
 
 blink2video est le versant manquant. Une interface locale pour voir les caméras
-en direct et armer la détection. Et ce que le
-téléphone ne sait pas faire : récupérer les clips avant que la rotation ne les
-efface, incruster l'heure dans l'image, et les assembler en une vidéo par jour,
-par semaine et par mois.
+en direct et armer la détection. Et ce que le téléphone ne sait pas faire :
+récupérer tout seul chaque nouveau clip (et le supprimer ensuite du module, si
+vous le souhaitez), incruster l'heure dans l'image, et assembler les clips en
+une vidéo par jour, par semaine et par mois.
 
 Tout tourne sur votre machine. Rien n'est envoyé ailleurs.
 
@@ -705,7 +705,7 @@ Une commande, un verbe par action. `blink2video <verbe> --help` donne les option
 ```bash
 blink2video login       # se connecter au compte Blink, vérification en deux étapes gérée
 blink2video list        # ce que contient le module de synchronisation en ce moment
-blink2video download    # récupérer les nouveaux clips avant que la rotation ne les efface
+blink2video download    # récupérer les nouveaux clips du stockage local et du cloud
 blink2video merge       # normaliser, horodater et assembler jour, semaine et mois
 blink2video watch       # contrôler l'état de l'installation et alerter s'il se dégrade
 blink2video serve       # servir l'interface web, pour regarder, écarter, voir en direct

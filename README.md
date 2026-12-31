@@ -5,14 +5,16 @@
 **Manage your Blink cameras from a computer, and keep what they record.**
 
 Blink is built for the phone: one clip at a time, no archive, no desktop
-counterpart. Recordings live on a USB stick in a Sync Module 2 or a microSD card
-in a Sync Module XR, erased as it fills up, or in the subscription cloud, which
-keeps them for a few weeks.
+counterpart. Recordings live either in the Sync Module's own storage (a USB
+stick in a Sync Module 2, a microSD card in a Sync Module XR), which takes no
+new clips once it is full, or in the subscription cloud, which keeps them for a
+few weeks.
 
 blink2video is the missing side. A local interface to watch cameras live and arm
-detection. And what the phone cannot do at all: fetch clips before rotation
-erases them, burn the time into the picture,
-and assemble them into one video per day, per week and per month.
+detection. And what the phone cannot do at all: fetch every new clip by itself
+(and delete it from the module afterwards, if you choose), burn the time into
+the picture, and assemble the clips into one video per day, per week and per
+month.
 
 Everything runs on your machine. Nothing is sent anywhere.
 
@@ -649,7 +651,7 @@ One command, one verb per action. `blink2video <verb> --help` gives each one's o
 ```bash
 blink2video login       # sign in to the Blink account, two-step verification handled
 blink2video list        # what the Sync Module currently holds
-blink2video download    # fetch new clips before rotation erases them
+blink2video download    # fetch new clips from local storage and the cloud
 blink2video merge       # normalize, stamp and assemble day, week and month
 blink2video watch       # check the installation and alert when it degrades
 blink2video serve       # serve the web interface, to watch, discard, see live
