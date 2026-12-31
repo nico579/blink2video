@@ -95,8 +95,15 @@ class TestsPassages(unittest.TestCase):
         self.assertEqual(self._passe("--no-timestamp", "--crf", "30"), (0, ["a", "b"]))
 
     def test_avec_heure_incrustee_le_fuseau_reencode(self):
-        self._passe()
-        self.assertEqual(self._passe(fuseau="America/Anchorage"), (0, ["a", "b"]))
+        # Seule l'empreinte compte ici : l'incrustation est neutralisée, les
+        # machines Ubuntu de la CI n'ont aucune police à lui donner.
+        with mock.patch.object(md, "check_drawtext_available"), \
+                mock.patch.object(md, "check_timestamp_rendering"), \
+                mock.patch.object(md, "find_font", return_value=Path("police.ttf")), \
+                mock.patch.object(md, "drawtext_chain", return_value="null"):
+            self.assertEqual(self._passe(), (0, ["a", "b"]))
+            self.assertEqual(self._passe(), (0, []))
+            self.assertEqual(self._passe(fuseau="America/Anchorage"), (0, ["a", "b"]))
 
     def test_un_clip_illisible_est_laisse_de_cote_et_sa_journee_assemblee(self):
         _brouiller(self.clips / "Porch" / "b.mp4")
