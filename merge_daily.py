@@ -124,6 +124,8 @@ LIBELLES = {
         "assemblage_deja_en_cours": "Assemblage déjà en cours ({erreur}). Rien à faire.",
         "normalisation_titre": "Normalisation : {total} clip(s) à encoder",
         "echec_normalisation": "    Échec : {erreur}",
+        "clip_illisible": "    Clip illisible, laissé de côté jusqu'au prochain démarrage : {nom}",
+        "clips_illisibles": "Clip(s) illisible(s) laissé(s) de côté : {n}",
         "normalisation_resume": "Normalisation : {encoded} clip(s) encodé(s), {reused} réutilisé(s).",
         "erreur_generique": "Erreur : {erreur}",
         "aucun_groupe": "Aucun groupe de clips à fusionner.",
@@ -247,6 +249,8 @@ LIBELLES = {
         "assemblage_deja_en_cours": "Assembly already in progress ({erreur}). Nothing to do.",
         "normalisation_titre": "Normalizing: {total} clip(s) to encode",
         "echec_normalisation": "    Failed: {erreur}",
+        "clip_illisible": "    Unreadable clip, set aside until the next start: {nom}",
+        "clips_illisibles": "Unreadable clip(s) set aside: {n}",
         "normalisation_resume": "Normalizing: {encoded} clip(s) encoded, {reused} reused.",
         "erreur_generique": "Error: {erreur}",
         "aucun_groupe": "No clip group to merge.",
@@ -337,6 +341,8 @@ LIBELLES = {
         "assemblage_deja_en_cours": "Zusammenfügen läuft bereits ({erreur}). Nichts zu tun.",
         "normalisation_titre": "Normalisierung: {total} Clip(s) zu kodieren",
         "echec_normalisation": "    Fehlgeschlagen: {erreur}",
+        "clip_illisible": "    Unlesbarer Clip, bis zum nächsten Start übergangen: {nom}",
+        "clips_illisibles": "Übergangene unlesbare Clips: {n}",
         "normalisation_resume": "Normalisierung: {encoded} Clip(s) kodiert, {reused} wiederverwendet.",
         "erreur_generique": "Fehler: {erreur}",
         "aucun_groupe": "Keine Clipgruppe zum Zusammenfügen.",
@@ -1297,6 +1303,13 @@ def clip_info(ffmpeg: str, registry: dict, identity: str, created, source: Path)
     )
 
 
+# Aucune caméra Blink ne dépasse 30 images/s. Au-delà de ce plafond, la mesure
+# vient d'un clip abîmé (quelques images serrées sur une durée infime) : la
+# suivre ré-encodait toute la caméra à 500 images/s, sans retour (issue #160).
+CADENCE_MAX = 60.0
+CADENCE_REPLI = 30.0
+
+
 def camera_target(registry: dict, camera: str, infos: list) -> tuple:
     """Résolution et cadence cibles d'une caméra, mémorisées et monotones.
 
@@ -1315,8 +1328,10 @@ def camera_target(registry: dict, camera: str, infos: list) -> tuple:
     # mesuré à 30,11 au lieu de 30,0 a suffi à relever la cible, donc à
     # ré-encoder les trente-deux segments de la caméra. La montée doit répondre
     # à une vraie différence, 15 contre 30, pas à un artefact de mesure.
-    fps = float(round(max([info.fps for info in infos]
-                          + [float(stored.get("fps", 0))])))
+    # Une cible aberrante déjà mémorisée est écartée elle aussi : elle se répare.
+    cadences = [cadence for cadence in [info.fps for info in infos]
+                + [float(stored.get("fps", 0))] if 0 < cadence <= CADENCE_MAX]
+    fps = float(round(max(cadences, default=CADENCE_REPLI)))
     registry["cameras"][camera] = {"width": width, "height": height, "fps": fps}
     return width, height, fps
 
@@ -1510,15 +1525,18 @@ def run_ffmpeg_batch(
     # arrêt manuel.
     #
     # Le seuil porte sur l'ABSENCE de progression, pas sur une durée totale
-    # fixe : `-progress pipe:1` écrit plusieurs lignes par seconde tant que
-    # l'encodage avance, quelle que soit la vitesse de la machine ou sa
-    # charge du moment. Un délai fixe proportionnel à la durée du lot aurait
+    # fixe : tant que l'encodage avance, les compteurs de `-progress pipe:1`
+    # (images, position, taille écrite) changent, quelle que soit la vitesse
+    # de la machine ou sa charge du moment. Recevoir une ligne ne suffit pas :
+    # ffmpeg 7 les écrit sur une horloge, donc aussi quand il est bloqué, avec
+    # des compteurs figés (issue #160). Un délai fixe proportionnel à la durée du lot aurait
     # fallu deviner un facteur de vitesse (PC lent, machine chargée par
     # ailleurs...) forcément arbitraire ; ici, peu importe que ce lot prenne
     # 10 secondes ou 2 heures du moment que ça continue d'avancer, seul un
     # silence prolongé est suspect. SILENCE_MAX (module) : même seuil que
     # concat_copy, qui n'a pas de -progress à observer.
     dernier_signe = time.monotonic()
+    compteurs: dict = {}
     signe_verrou = threading.Lock()
     termine = threading.Event()
     tue_par_silence = False
@@ -1537,11 +1555,14 @@ def run_ffmpeg_batch(
     chien_de_garde.start()
     try:
         for line in process.stdout:
-            with signe_verrou:
-                dernier_signe = time.monotonic()
+            name, _, value = line.strip().partition("=")
+            if (name in ("frame", "out_time_us", "out_time_ms", "total_size")
+                    and compteurs.get(name) != value):
+                compteurs[name] = value
+                with signe_verrou:
+                    dernier_signe = time.monotonic()
             if on_progress is None:
                 continue
-            name, _, value = line.strip().partition("=")
             # out_time_us et out_time_ms sont tous deux en microsecondes ; le
             # second est mal nommé et conservé par compatibilité.
             if name in ("out_time_us", "out_time_ms") and value.isdigit():
@@ -1715,6 +1736,73 @@ def render_key(
         ]
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def cle_au_fuseau_pres(known: str | None, epoch: int, cle) -> str | None:
+    """``known`` si ce segment, sans heure incrustée, ne diffère de celui
+    demandé que par le fuseau horaire ; None sinon.
+
+    L'empreinte contient l'heure locale de début même quand rien ne la dessine :
+    changer de fuseau ré-encodait toute l'archive pour des fichiers identiques
+    (issue #160). Retirer l'heure de l'empreinte aurait eu le même effet à la
+    mise à jour ; on reconnaît donc les empreintes existantes en essayant les
+    autres décalages possibles (quarts d'heure de -12 h à +14 h, soit au plus
+    26 h d'écart). ``cle(epoch)`` calcule l'empreinte pour une heure donnée."""
+    if not known:
+        return None
+    for quart in range(1, 26 * 4 + 1):
+        for ecart in (quart * 900, -quart * 900):
+            if cle(epoch + ecart) == known:
+                return known
+    return None
+
+
+# Un clip que ffmpeg ne sait pas décoder échoue à chaque passage, toutes les
+# cinq minutes, et sa journée n'avait jamais de vidéo (issue #160). Au
+# troisième échec identique on vérifie que le clip est bien en cause, puis on
+# assemble sans lui. En mémoire seulement, comme _REFUS_USB (blink_engine) : un
+# démarrage, donc une mise à jour, lui redonne sa chance.
+MAX_ECHECS_ENCODAGE = 3
+_ECHECS_ENCODAGE: dict = {}
+_ILLISIBLES: dict = {}
+
+
+def clip_illisible(ffmpeg: str, source: Path) -> bool:
+    """Vrai si ffmpeg n'arrive pas à décoder ``source`` elle-même.
+
+    Rien n'est écrit : un disque plein ou un dossier de sortie en lecture seule
+    ne condamne donc pas le clip. Un décodage qui ne finit pas, si."""
+    try:
+        resultat = runtime.lancer(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostats",
+             "-progress", "pipe:1", "-i", str(source),
+             "-map", "0:v:0", "-map", "0:a:0?", "-f", "null", "-"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+            errors="replace", check=False, timeout=SILENCE_MAX,
+        )
+    except subprocess.TimeoutExpired:
+        return True
+    except OSError:
+        return False
+    images = re.findall(r"^frame=\s*(\d+)", resultat.stdout or "", re.MULTILINE)
+    return resultat.returncode != 0 or not images or int(images[-1]) == 0
+
+
+def _noter_echec_encodage(ffmpeg: str, identity: str, key: str, source: Path) -> bool:
+    """Compte un échec ; vrai quand le clip vient d'être laissé de côté."""
+    connue, nombre = _ECHECS_ENCODAGE.get(identity, (None, 0))
+    nombre = nombre + 1 if connue == key else 1
+    _ECHECS_ENCODAGE[identity] = (key, nombre)
+    if nombre < MAX_ECHECS_ENCODAGE:
+        return False
+    if not clip_illisible(ffmpeg, source):
+        # Le clip se lit : la panne est ailleurs (disque plein...). On repart
+        # pour trois essais plutôt que de sonder à chaque passage.
+        del _ECHECS_ENCODAGE[identity]
+        return False
+    _ILLISIBLES[identity] = key
+    return True
 
 
 def normalize_clip(
@@ -2591,16 +2679,23 @@ def _planifier_normalisation(args, groups: dict, selected: dict, targets: dict,
         for created, source in clips:
             identity = clip_identity(input_dir, source)
             info = clip_info(ffmpeg, registry, identity, created, source)
-            key = render_key(
-                identity, info, target, wall_clock_epoch(created, timezone),
-                font_path, args.preset, args.crf, style=style,
-            )
+            epoch = wall_clock_epoch(created, timezone)
+
+            def cle(heure, identity=identity, info=info, target=target):
+                return render_key(identity, info, target, heure, font_path,
+                                  args.preset, args.crf, style=style)
+
+            key = cle(epoch)
             # Déclaré même hors sélection, pour échapper au nettoyage.
             used_segments.add(normalized_dir / identity)
             if (camera, day) not in selected:
                 continue
-            entries.append((identity, info, key))
             known = (registry["clips"].get(identity) or {}).get("key")
+            if font_path is None and known != key:
+                key = cle_au_fuseau_pres(known, epoch, cle) or key
+            entries.append((identity, info, key))
+            if not args.force and _ILLISIBLES.get(identity) == key:
+                continue
             if args.force or known != key or not valid_mp4(normalized_dir / identity):
                 pending.add(identity)
         if (camera, day) in selected:
@@ -2614,7 +2709,7 @@ def _normaliser_plan(args, plan: dict, pending: set, registry: dict,
                     style: TimestampStyle = STYLE_PAR_DEFAUT) -> tuple:
     """Encode le plan et rend les journées préparées ainsi que le nombre d'échecs."""
     normalized: dict = {}
-    encoded = reused = failed = 0
+    encoded = reused = failed = ecartes = 0
     position, total = 0, len(pending)
     if total:
         print(msg("normalisation_titre", total=total))
@@ -2623,6 +2718,9 @@ def _normaliser_plan(args, plan: dict, pending: set, registry: dict,
         journee_incomplete = False
         for identity, info, key in entries:
             report = None
+            if not args.force and _ILLISIBLES.get(identity) == key:
+                ecartes += 1
+                continue
             if identity in pending:
                 position += 1
                 print(f"  [{position}/{total}] {identity}", flush=True)
@@ -2637,6 +2735,10 @@ def _normaliser_plan(args, plan: dict, pending: set, registry: dict,
             if not ok:
                 print(msg("echec_normalisation", erreur=error))
                 failed += 1
+                if _noter_echec_encodage(ffmpeg, identity, key, info.source):
+                    # Dès le prochain passage, la journée s'assemble sans lui.
+                    print(msg("clip_illisible", nom=identity))
+                    journal(msg("clip_illisible", nom=identity).strip())
                 # Une journée dont un seul clip échoue à normaliser ne doit
                 # pas voir sa liste de segments amputée servir quand même à
                 # l'assemblage (étape 3) : ça remplacerait une journalière
@@ -2644,6 +2746,7 @@ def _normaliser_plan(args, plan: dict, pending: set, registry: dict,
                 # courte. journee_incomplete bloque cet assemblage.
                 journee_incomplete = True
                 continue
+            _ECHECS_ENCODAGE.pop(identity, None)
             encoded += did_encode
             reused += not did_encode
             keys.append(key)
@@ -2665,6 +2768,8 @@ def _normaliser_plan(args, plan: dict, pending: set, registry: dict,
         normalized[(camera, day)] = (keys, segments, journee_incomplete)
         save_json(registry_path, registry)
 
+    if ecartes:
+        print(msg("clips_illisibles", n=ecartes))
     print(msg("normalisation_resume", encoded=encoded, reused=reused))
     return normalized, failed
 
