@@ -1330,7 +1330,8 @@ def camera_target(registry: dict, camera: str, infos: list) -> tuple:
     # à une vraie différence, 15 contre 30, pas à un artefact de mesure.
     # Une cible aberrante déjà mémorisée est écartée elle aussi : elle se répare.
     cadences = [cadence for cadence in [info.fps for info in infos]
-                + [float(stored.get("fps", 0))] if 0 < cadence <= CADENCE_MAX]
+                + [float(stored.get("fps", 0))]
+                if round(cadence) >= 1 and cadence <= CADENCE_MAX]
     fps = float(round(max(cadences, default=CADENCE_REPLI)))
     registry["cameras"][camera] = {"width": width, "height": height, "fps": fps}
     return width, height, fps
@@ -1701,6 +1702,7 @@ def render_key(
     preset: str,
     crf: int,
     style: TimestampStyle = STYLE_PAR_DEFAUT,
+    stat: str | None = None,
 ) -> str:
     """Empreinte de rendu d'un segment normalisé : tout ce qui change son
     contenu doit figurer ici, sinon un segment périmé serait réutilisé
@@ -1715,7 +1717,10 @@ def render_key(
 
     L'horloge 12h n'est ajoutée que lorsqu'elle est choisie : en 24h,
     l'empreinte reste celle d'avant ce réglage, sans quoi la mise à jour
-    réencoderait tous les segments existants pour une image identique."""
+    réencoderait tous les segments existants pour une image identique.
+
+    ``stat`` : stat_tag() du brut quand l'appelant l'a déjà, pour ne pas
+    relire le fichier."""
     target_w, target_h, target_fps = target
     style_tag = (
         f"{style.size}/{style.color}/{style.box_opacity}"
@@ -1726,7 +1731,7 @@ def render_key(
         [
             NORMALIZE_VERSION,
             identity,
-            stat_tag(clip.source),
+            stat or stat_tag(clip.source),
             f"{target_w}x{target_h}@{target_fps}",
             str(epoch),
             font_path.as_posix() if font_path is not None else "sans-horodatage",
@@ -1738,7 +1743,7 @@ def render_key(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def cle_au_fuseau_pres(known: str | None, epoch: int, cle) -> str | None:
+def cle_au_fuseau_pres(known: str | None, epoch: int, cle, trouves: list) -> str | None:
     """``known`` si ce segment, sans heure incrustée, ne diffère de celui
     demandé que par le fuseau horaire ; None sinon.
 
@@ -1747,12 +1752,20 @@ def cle_au_fuseau_pres(known: str | None, epoch: int, cle) -> str | None:
     (issue #160). Retirer l'heure de l'empreinte aurait eu le même effet à la
     mise à jour ; on reconnaît donc les empreintes existantes en essayant les
     autres décalages possibles (quarts d'heure de -12 h à +14 h, soit au plus
-    26 h d'écart). ``cle(epoch)`` calcule l'empreinte pour une heure donnée."""
+    26 h d'écart). ``cle(epoch)`` calcule l'empreinte pour une heure donnée.
+
+    ``trouves`` retient les décalages reconnus pendant la passe : une archive
+    n'en a qu'un ou deux (heure d'été), essayés d'abord pour les clips
+    suivants."""
     if not known:
         return None
+    for ecart in trouves:
+        if cle(epoch + ecart) == known:
+            return known
     for quart in range(1, 26 * 4 + 1):
         for ecart in (quart * 900, -quart * 900):
             if cle(epoch + ecart) == known:
+                trouves.append(ecart)
                 return known
     return None
 
@@ -2673,6 +2686,7 @@ def _planifier_normalisation(args, groups: dict, selected: dict, targets: dict,
     plan: dict = {}
     used_segments: set = set()
     pending: set = set()
+    decalages: list = []
     for (camera, day), clips in sorted(groups.items(), key=lambda item: item[0]):
         target = targets[camera]
         entries = []
@@ -2680,19 +2694,22 @@ def _planifier_normalisation(args, groups: dict, selected: dict, targets: dict,
             identity = clip_identity(input_dir, source)
             info = clip_info(ffmpeg, registry, identity, created, source)
             epoch = wall_clock_epoch(created, timezone)
+            entree = registry["clips"].get(identity) or {}
 
-            def cle(heure, identity=identity, info=info, target=target):
+            # clip_info() vient de vérifier et de noter l'empreinte du fichier.
+            def cle(heure, identity=identity, info=info, target=target,
+                    stat=entree.get("stat")):
                 return render_key(identity, info, target, heure, font_path,
-                                  args.preset, args.crf, style=style)
+                                  args.preset, args.crf, style=style, stat=stat)
 
             key = cle(epoch)
             # Déclaré même hors sélection, pour échapper au nettoyage.
             used_segments.add(normalized_dir / identity)
             if (camera, day) not in selected:
                 continue
-            known = (registry["clips"].get(identity) or {}).get("key")
+            known = entree.get("key")
             if font_path is None and known != key:
-                key = cle_au_fuseau_pres(known, epoch, cle) or key
+                key = cle_au_fuseau_pres(known, epoch, cle, decalages) or key
             entries.append((identity, info, key))
             if not args.force and _ILLISIBLES.get(identity) == key:
                 continue

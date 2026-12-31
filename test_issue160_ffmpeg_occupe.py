@@ -90,6 +90,18 @@ class TestsPassages(unittest.TestCase):
             with self.subTest(fuseau):
                 self.assertEqual(self._passe("--no-timestamp", fuseau=fuseau), (0, []))
 
+    def test_reconnaitre_un_ancien_fuseau_ne_relit_pas_les_fichiers(self):
+        # Dossier sur un NAS : chaque essai de décalage relisait la fiche du brut.
+        self._passe("--no-timestamp")
+        with mock.patch.object(md, "stat_tag", wraps=md.stat_tag) as meme_fuseau:
+            self._passe("--no-timestamp")
+        with mock.patch.object(md, "stat_tag", wraps=md.stat_tag) as autre_fuseau, \
+                mock.patch.object(md, "render_key", wraps=md.render_key) as essais:
+            self.assertEqual(self._passe("--no-timestamp", fuseau="America/Anchorage"), (0, []))
+        self.assertEqual(autre_fuseau.call_count, meme_fuseau.call_count)
+        # -10 h : 80 essais au plus pour le premier clip, un seul pour le second.
+        self.assertLessEqual(essais.call_count, 1 + 80 + 2)
+
     def test_les_autres_reglages_reencodent_toujours(self):
         self._passe("--no-timestamp")
         self.assertEqual(self._passe("--no-timestamp", "--crf", "30"), (0, ["a", "b"]))
@@ -139,8 +151,11 @@ class TestsCadence(unittest.TestCase):
         self.assertEqual(md.camera_target(registre, "Porch", [info]), (320, 180, 15.0))
 
     def test_sans_aucune_cadence_plausible_repli(self):
-        info = md.ClipInfo(None, Path("x.mp4"), 1.0, 320, 180, 500.0, False)
-        self.assertEqual(md.camera_target({"cameras": {}}, "Porch", [info])[2], md.CADENCE_REPLI)
+        for cadence in (500.0, 0.4):
+            with self.subTest(cadence):
+                info = md.ClipInfo(None, Path("x.mp4"), 1.0, 320, 180, cadence, False)
+                self.assertEqual(md.camera_target({"cameras": {}}, "Porch", [info])[2],
+                                 md.CADENCE_REPLI)
 
 
 class TestsChienDeGarde(unittest.TestCase):
